@@ -1,12 +1,12 @@
 <script setup>
 import { router, usePage } from "@inertiajs/vue3";
-import { useConfirm } from "primevue/useconfirm";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 const props = defineProps({
     title: { type: String, required: true },
     description: { type: String, required: true },
     files: { type: Array, default: () => [] },
+    error: { type: String, default: "" },
     employee: { type: Object, default: null },
     documents: { type: Array, default: () => [] },
     editable: { type: Boolean, default: false },
@@ -15,7 +15,6 @@ const props = defineProps({
     emptyDescription: { type: String, default: "" },
 });
 
-const confirm = useConfirm();
 const page = usePage();
 const previewVisible = ref(false);
 const activeIndex = ref(0);
@@ -85,10 +84,6 @@ function isPdf(file) {
     );
 }
 
-function canMutateFile(file) {
-    return canMutateDocuments.value && file.editable !== false;
-}
-
 function formatSize(bytes) {
     if (!bytes) {
         return "";
@@ -101,12 +96,12 @@ function formatSize(bytes) {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function chooseUpload(type, file = null) {
+function chooseUpload(type) {
     if (uploading.value) {
         return;
     }
 
-    uploadAction.value = { type, file };
+    uploadAction.value = { type };
     uploadError.value = "";
     filePicker.value?.click();
 }
@@ -122,15 +117,11 @@ function handleFilePicked(event) {
     }
 
     const target = uploadAction.value;
-    const replacement = target.file;
-    const url = replacement
-        ? route("admin.employees.files.update", [props.employee.uuid, replacement.id])
-        : route("admin.employees.files.store", props.employee.uuid);
+    const url = route("admin.employees.files.store", props.employee.uuid);
 
     router.post(
         url,
         {
-            ...(replacement ? { _method: "put" } : {}),
             type: target.type,
             file,
         },
@@ -154,28 +145,6 @@ function handleFilePicked(event) {
             },
         },
     );
-}
-
-function removeFile(file) {
-    if (!props.employee?.uuid || uploading.value) {
-        return;
-    }
-
-    confirm.require({
-        message: `${file.original_name} akan dihapus permanen dari bucket lama. File sumber applicant tidak berubah.`,
-        header: "Hapus dokumen payroll?",
-        icon: "pi pi-exclamation-triangle",
-        rejectLabel: "Batal",
-        acceptLabel: "Hapus Dokumen",
-        rejectClass: "p-button-secondary p-button-outlined",
-        acceptClass: "p-button-danger",
-        accept: () => {
-            router.delete(
-                route("admin.employees.files.destroy", [props.employee.uuid, file.id]),
-                { preserveScroll: true },
-            );
-        },
-    });
 }
 
 function openFile(file) {
@@ -305,6 +274,10 @@ onBeforeUnmount(() => {
             </template>
             <template #content>
                 <div class="space-y-6">
+                    <Message v-if="error" severity="error" :closable="false">
+                        {{ error }}
+                    </Message>
+
                     <Message v-if="uploadError" severity="error" :closable="false">
                         {{ uploadError }}
                     </Message>
@@ -373,31 +346,7 @@ onBeforeUnmount(() => {
                                         <p class="mt-1 truncate text-xs text-slate-400">{{ file.original_name }}</p>
                                         <p v-if="file.file_size" class="mt-1 text-[11px] text-slate-400">{{ formatSize(file.file_size) }}</p>
                                     </div>
-                                    <Tag
-                                        v-if="file.editable === false"
-                                        severity="secondary"
-                                        value="Legacy · baca saja"
-                                    />
-                                    <div v-if="canMutateFile(file)" class="flex items-center gap-1">
-                                        <Button
-                                            label="Ganti"
-                                            icon="pi pi-upload"
-                                            size="small"
-                                            severity="secondary"
-                                            text
-                                            :disabled="uploading"
-                                            @click="chooseUpload(group.key, file)"
-                                        />
-                                        <Button
-                                            label="Hapus"
-                                            icon="pi pi-trash"
-                                            size="small"
-                                            severity="danger"
-                                            text
-                                            :disabled="uploading"
-                                            @click="removeFile(file)"
-                                        />
-                                    </div>
+                                    <Tag severity="secondary" value="Bucket lama · baca saja" />
                                 </div>
                             </article>
                         </div>
@@ -424,7 +373,7 @@ onBeforeUnmount(() => {
                                 </p>
                             </div>
                             <Button
-                                :label="group.files.length >= group.max_files ? 'Gunakan tombol Ganti' : 'Upload Dokumen'"
+                                :label="group.files.length >= group.max_files ? 'Jumlah maksimum' : 'Upload Dokumen'"
                                 icon="pi pi-cloud-upload"
                                 size="small"
                                 outlined

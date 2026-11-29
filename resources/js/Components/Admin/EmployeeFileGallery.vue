@@ -4,6 +4,7 @@ import DocumentGallery from "@/Components/Admin/DocumentGallery.vue";
 defineProps({
     employee: { type: Object, default: null },
     files: { type: Array, default: () => [] },
+    error: { type: String, default: "" },
     documents: { type: Array, default: () => [] },
     editable: { type: Boolean, default: false },
     uploadMaxMb: { type: Number, default: 10 },
@@ -16,6 +17,7 @@ defineProps({
         :description="`${files.length.toLocaleString('id-ID')} dokumen tersimpan di bucket lama.`"
         :employee="employee"
         :files="files"
+        :error="error"
         :documents="documents"
         :editable="editable"
         :upload-max-mb="uploadMaxMb"

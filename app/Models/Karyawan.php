@@ -195,11 +195,6 @@ class Karyawan extends Model
         return $this->hasMany(PayrollAdjustment::class);
     }
 
-    public function files(): HasMany
-    {
-        return $this->hasMany(EmployeeFile::class);
-    }
-
     public function lamaBekerja(): string
     {
         if ($this->tanggal_bergabung === null) {

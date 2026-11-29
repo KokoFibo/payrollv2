@@ -4,13 +4,12 @@ use App\Enums\ApplicantStatus;
 use App\Models\ApplicantCompany;
 use App\Models\ApplicantData;
 use App\Models\Company;
-use App\Models\EmployeeFile;
 use App\Models\Karyawan;
 use App\Models\User;
-use App\Support\Payroll\ApplicantFileStorage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -23,6 +22,10 @@ beforeEach(function (): void {
     Storage::fake('payroll_s3');
 
     prepareApplicantDatabase();
+});
+
+test('employee file metadata table is not part of the application schema', function () {
+    expect(Schema::hasTable('employee_files'))->toBeFalse();
 });
 
 test('applicant list only contains records from the configured company', function () {
@@ -85,7 +88,8 @@ test('accepting applicant creates employee without company and copies files', fu
     $employee = Karyawan::withoutGlobalScopes()
         ->where('source_applicant_id', $applicant->id)
         ->firstOrFail();
-    $file = EmployeeFile::query()->where('karyawan_id', $employee->id)->firstOrFail();
+    $bucketFiles = Storage::disk('payroll_s3')
+        ->allFiles("employees/factory/{$applicant->applicant_id}");
 
     expect($employee->nama)->toBe('Accepted Candidate')
         ->and($employee->email)->toBe('accepted@example.com')
@@ -100,8 +104,8 @@ test('accepting applicant creates employee without company and copies files', fu
         ->and($employee->gaji_pokok)->toBeNull()
         ->and($applicant->fresh()->recruitment_status)->toBe(ApplicantStatus::Accepted)
         ->and(Company::query()->count())->toBe(0)
-        ->and($file->path)->toStartWith("employees/factory/{$applicant->applicant_id}/")
-        ->and(Storage::disk('payroll_s3')->exists($file->path))->toBeTrue();
+        ->and($bucketFiles)->toHaveCount(1)
+        ->and($bucketFiles[0])->toStartWith("employees/factory/{$applicant->applicant_id}/");
 
     $this->actingAs(User::factory()->create(['role' => 6]))
         ->patch(route('admin.applicants.status.update', $applicant->id), [
@@ -110,94 +114,49 @@ test('accepting applicant creates employee without company and copies files', fu
         ->assertRedirect();
 
     expect(Karyawan::withoutGlobalScopes()->where('source_applicant_id', $applicant->id)->count())->toBe(1)
-        ->and(EmployeeFile::query()->where('karyawan_id', $employee->id)->count())->toBe(1);
+        ->and(Storage::disk('payroll_s3')->allFiles("employees/factory/{$applicant->applicant_id}"))
+        ->toHaveCount(1);
 });
 
-test('admin can upload and replace a pdf employee document in the payroll bucket', function () {
+test('admin can upload a pdf employee document directly to the legacy bucket', function () {
     $company = createPayrollCompany('factory', 'Yifang Factory');
     $employee = createEmployee($company, ['id_file_karyawan' => 'APDOCUMENT1']);
-    $oldPath = 'employees/factory/APDOCUMENT1/cv-old.pdf';
-    Storage::disk('payroll_s3')->put($oldPath, 'old-content');
-    $file = EmployeeFile::query()->create([
-        'karyawan_id' => $employee->id,
-        'type' => 'cv',
-        'original_name' => 'CV lama.pdf',
-        'path' => $oldPath,
-        'mime_type' => 'application/pdf',
-        'file_size' => 10,
-        'source' => 'applicant',
-    ]);
     $admin = User::factory()->create(['role' => 6]);
+    $uploadPath = storage_path('app/testing/cv-baru.pdf');
+    File::ensureDirectoryExists(dirname($uploadPath));
+    File::put($uploadPath, "%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF");
 
     $this->actingAs($admin)
-        ->post(route('admin.employees.files.update', [$employee->uuid, $file->id]), [
-            '_method' => 'put',
-            'file' => UploadedFile::fake()->create('CV baru.pdf', 100, 'application/pdf'),
+        ->post(route('admin.employees.files.store', $employee->uuid), [
+            'type' => 'cv',
+            'file' => new UploadedFile($uploadPath, 'CV baru.pdf', 'application/pdf', null, true),
         ])
         ->assertRedirect()
         ->assertSessionHasNoErrors();
 
-    $file->refresh();
-
-    expect($file->original_name)->toBe('CV baru.pdf')
-        ->and($file->source)->toBe('admin')
-        ->and($file->path)->toStartWith('employees/factory/APDOCUMENT1/cv-')
-        ->and($file->path)->not->toBe($oldPath)
-        ->and(Storage::disk('payroll_s3')->exists($oldPath))->toBeFalse()
-        ->and(Storage::disk('payroll_s3')->exists($file->path))->toBeTrue();
+    expect(Storage::disk('payroll_s3')->exists('Applicants/APDOCUMENT1/cv-01.pdf'))->toBeTrue();
+    File::delete($uploadPath);
 });
 
 test('employee document upload cannot exceed the applicant folder limit', function () {
     $company = createPayrollCompany('factory', 'Yifang Factory');
     $employee = createEmployee($company, ['id_file_karyawan' => 'APDOCUMENT3']);
 
-    foreach (['first', 'second'] as $name) {
-        EmployeeFile::query()->create([
-            'karyawan_id' => $employee->id,
-            'type' => 'ktp',
-            'original_name' => "{$name}.webp",
-            'path' => "employees/factory/APDOCUMENT3/{$name}.webp",
-            'mime_type' => 'image/webp',
-            'file_size' => 10,
-            'source' => 'applicant',
-        ]);
-    }
+    Storage::disk('payroll_s3')->put('Applicants/APDOCUMENT3/ktp-01.webp', 'first');
+    Storage::disk('payroll_s3')->put('Applicants/APDOCUMENT3/ktp-02.webp', 'second');
+    $uploadPath = storage_path('app/testing/third.pdf');
+    File::ensureDirectoryExists(dirname($uploadPath));
+    File::put($uploadPath, "%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF");
 
     $this->actingAs(User::factory()->create(['role' => 6]))
         ->post(route('admin.employees.files.store', $employee->uuid), [
             'type' => 'ktp',
-            'file' => UploadedFile::fake()->create('third.pdf', 100, 'application/pdf'),
+            'file' => new UploadedFile($uploadPath, 'third.pdf', 'application/pdf', null, true),
         ])
         ->assertSessionHasErrors('file');
 
-    expect($employee->files()->where('type', 'ktp')->count())->toBe(2);
-});
-
-test('deleting employee file only removes the payroll copy', function () {
-    $company = createPayrollCompany('factory', 'Yifang Factory');
-    $employee = createEmployee($company, ['id_file_karyawan' => 'APDOCUMENT2']);
-    $payrollPath = 'employees/factory/APDOCUMENT2/ktp-payroll.webp';
-    $applicantPath = 'Applicants/factory/APDOCUMENT2/ktp-source.webp';
-    Storage::disk('payroll_s3')->put($payrollPath, 'payroll-content');
-    Storage::disk('applicant_s3')->put($applicantPath, 'applicant-content');
-    $file = EmployeeFile::query()->create([
-        'karyawan_id' => $employee->id,
-        'type' => 'ktp',
-        'original_name' => 'ktp.webp',
-        'path' => $payrollPath,
-        'mime_type' => 'image/webp',
-        'file_size' => 10,
-        'source' => 'applicant',
-    ]);
-
-    $this->actingAs(User::factory()->create(['role' => 6]))
-        ->delete(route('admin.employees.files.destroy', [$employee->uuid, $file->id]))
-        ->assertRedirect()
-        ->assertSessionHasNoErrors();
-
-    expect(EmployeeFile::query()->find($file->id))->toBeNull()
-        ->and(Storage::disk('payroll_s3')->exists($payrollPath))->toBeFalse()
-        ->and(Storage::disk('applicant_s3')->exists($applicantPath))->toBeTrue();
+    expect(Storage::disk('payroll_s3')->allFiles('Applicants/APDOCUMENT3'))->toHaveCount(2);
+    File::delete($uploadPath);
 });
 
 test('deleting applicant permanently removes database rows and source bucket files', function () {
@@ -231,18 +190,12 @@ test('employee list is scoped to configured company and detail includes copied f
     $factory = createApplicantCompany('factory', 'Yifang Factory');
     $factoryPayroll = createPayrollCompany('factory', 'Yifang Factory');
     $officePayroll = createPayrollCompany('office', 'Yifang Office');
-    $factoryEmployee = createEmployee($factoryPayroll, ['nama' => 'Factory Employee']);
-    createEmployee($officePayroll, ['nama' => 'Office Employee']);
-    EmployeeFile::query()->create([
-        'karyawan_id' => $factoryEmployee->id,
-        'type' => 'ktp',
-        'original_name' => 'ktp.webp',
-        'path' => 'employees/factory/1/ktp.webp',
-        'mime_type' => 'image/webp',
-        'file_size' => 100,
-        'source' => 'applicant',
-        'source_file_id' => 1,
+    $factoryEmployee = createEmployee($factoryPayroll, [
+        'nama' => 'Factory Employee',
+        'id_file_karyawan' => 'DETAIL-001',
     ]);
+    createEmployee($officePayroll, ['nama' => 'Office Employee']);
+    Storage::disk('payroll_s3')->put('Applicants/DETAIL-001/ktp-01.webp', 'legacy-content');
 
     $user = User::factory()->create(['role' => 6]);
 
@@ -260,29 +213,18 @@ test('employee list is scoped to configured company and detail includes copied f
             ->component('Employees/Show')
             ->where('employee.uuid', $factoryEmployee->uuid)
             ->where('employee.nama', 'Factory Employee')
-            ->has('files', 1));
+            ->has('files', 1)
+            ->where('files.0.type', 'ktp'));
 });
 
 test('employee detail resolves legacy bucket files through the employee reference', function () {
     config(['payroll.files.visibility' => 'public']);
     $company = createPayrollCompany('factory', 'Yifang Factory');
     $employee = createEmployee($company, ['id_file_karyawan' => 'LEGACY-DOC-001']);
-    $otherEmployee = createEmployee($company, ['id_file_karyawan' => 'OTHER-DOC-001']);
     Storage::disk('payroll_s3')->put(
-        'Applicants/LEGACY-DOC-001/ktp.webp',
+        'Applicants/LEGACY-DOC-001/ktp-01.webp',
         'legacy-content',
     );
-    $file = EmployeeFile::query()->create([
-        'karyawan_id' => $otherEmployee->id,
-        'type' => 'ktp',
-        'original_name' => 'ktp.webp',
-        'path' => 'employees/factory/LEGACY-DOC-001/ktp.webp',
-        'mime_type' => 'image/webp',
-        'file_size' => 100,
-        'source' => 'applicant',
-        'source_file_id' => 9,
-    ]);
-    $url = app(ApplicantFileStorage::class)->payrollUrl($file, $employee);
 
     $this->actingAs(User::factory()->create(['role' => 6]))
         ->get(route('admin.employees.show', $employee->uuid))
@@ -290,10 +232,9 @@ test('employee detail resolves legacy bucket files through the employee referenc
         ->assertInertia(fn (Assert $page) => $page
             ->component('Employees/Show')
             ->has('files', 1)
-            ->where('files.0.id', $file->id)
+            ->where('files.0.id', 'Applicants/LEGACY-DOC-001/ktp-01.webp')
+            ->where('files.0.type', 'ktp')
             ->where('files.0.editable', false));
-
-    expect($url)->toBeString();
 });
 
 test('admin cannot permanently delete applicant', function () {

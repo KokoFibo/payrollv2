@@ -67,12 +67,6 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
     Route::get('/employees/{karyawan}/edit', [EmployeeController::class, 'edit'])->name('employees.edit');
     Route::put('/employees/{karyawan}', [EmployeeController::class, 'update'])->name('employees.update');
     Route::post('/employees/{karyawan}/files', [EmployeeController::class, 'storeFile'])->name('employees.files.store');
-    Route::put('/employees/{karyawan}/files/{fileId}', [EmployeeController::class, 'updateFile'])
-        ->whereNumber('fileId')
-        ->name('employees.files.update');
-    Route::delete('/employees/{karyawan}/files/{fileId}', [EmployeeController::class, 'destroyFile'])
-        ->whereNumber('fileId')
-        ->name('employees.files.destroy');
     Route::delete('/employees/{karyawan}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
 
     Route::prefix('payroll-adjustments')->name('payroll-adjustments.')->group(function (): void {

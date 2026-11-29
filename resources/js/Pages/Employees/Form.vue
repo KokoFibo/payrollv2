@@ -10,6 +10,7 @@ const props = defineProps({
     employee: { type: Object, default: null },
     salaryRestricted: { type: Boolean, default: false },
     files: { type: Array, default: () => [] },
+    documentsError: { type: String, default: "" },
     options: { type: Object, required: true },
 });
 
@@ -530,6 +531,7 @@ function canEditPayrollField(field) {
                 v-if="editing"
                 :employee="employee"
                 :files="files"
+                :error="documentsError"
                 :documents="options.documents"
                 :upload-max-mb="options.documentUploadMaxMb"
                 editable

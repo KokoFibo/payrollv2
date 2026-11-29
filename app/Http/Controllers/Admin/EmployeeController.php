@@ -10,14 +10,13 @@ use App\Http\Requests\SaveKaryawanRequest;
 use App\Models\Company;
 use App\Models\Department;
 use App\Models\Directorate;
-use App\Models\EmployeeFile;
 use App\Models\Etnis;
 use App\Models\Jabatan;
 use App\Models\JobGrade;
 use App\Models\Karyawan;
 use App\Support\AdminSalaryVisibility;
 use App\Support\KaryawanOptions;
-use App\Support\Payroll\ApplicantFileStorage;
+use App\Support\Payroll\EmployeeDocumentStorage;
 use App\Support\Payroll\KaryawanExcelExporter;
 use App\Support\Payroll\KaryawanExcelKhususExporter;
 use App\Support\PayrollCompanyContext;
@@ -31,6 +30,7 @@ use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Throwable;
 
 class EmployeeController extends Controller
 {
@@ -68,7 +68,7 @@ class EmployeeController extends Controller
     public function __construct(
         private readonly AdminSalaryVisibility $salaryVisibility,
         private readonly PayrollCompanyContext $companies,
-        private readonly ApplicantFileStorage $files,
+        private readonly EmployeeDocumentStorage $documents,
     ) {}
 
     public function index(Request $request): Response
@@ -193,6 +193,7 @@ class EmployeeController extends Controller
             'employee' => null,
             'salaryRestricted' => false,
             'files' => [],
+            'documentsError' => null,
             'options' => $this->formOptions(),
         ]);
     }
@@ -240,10 +241,13 @@ class EmployeeController extends Controller
             }
         }
 
+        $documents = $this->employeeDocuments($karyawan);
+
         return Inertia::render('Employees/Form', [
             'employee' => $employee,
             'salaryRestricted' => $salaryRestricted,
-            'files' => $this->employeeFiles($karyawan),
+            'files' => $documents['files'],
+            'documentsError' => $documents['error'],
             'options' => $this->formOptions(),
         ]);
     }
@@ -259,7 +263,6 @@ class EmployeeController extends Controller
             'jabatan:id,name',
             'jobGrade:id,grade,grade_name',
             'etnis:id,name',
-            'files' => fn ($query) => $query->orderBy('id'),
         ]);
 
         $employee = [
@@ -291,10 +294,13 @@ class EmployeeController extends Controller
             }
         }
 
+        $documents = $this->employeeDocuments($karyawan);
+
         return Inertia::render('Employees/Show', [
             'employee' => $employee,
             'salaryRestricted' => $salaryRestricted,
-            'files' => $this->employeeFiles($karyawan),
+            'files' => $documents['files'],
+            'documentsError' => $documents['error'],
         ]);
     }
 
@@ -332,70 +338,27 @@ class EmployeeController extends Controller
 
         $type = $request->string('type')->toString();
         $maximum = (int) config("payroll.employee_documents.{$type}.max_files", 1);
-        $current = $this->employeeFileQuery($karyawan)->where('type', $type)->count();
+        $current = $this->documents->countByType($karyawan, $type);
 
         if ($current >= $maximum) {
             throw ValidationException::withMessages([
-                'file' => "Jumlah dokumen {$type} sudah mencapai maksimum {$maximum}. Gunakan tombol ganti.",
+                'file' => "Jumlah dokumen {$type} sudah mencapai maksimum {$maximum}.",
             ]);
         }
 
         $companyCode = $this->companies->code();
         abort_if($companyCode === null, 503, 'PAYROLL_COMPANY_CODE belum dikonfigurasi.');
 
-        $file = $this->files->storeEmployeeFile(
+        $file = $this->documents->store(
             $request->file('file'),
             $type,
             $karyawan,
-            $companyCode,
         );
 
         return back()->with('toast', [
             'type' => 'success',
             'title' => 'Dokumen diunggah',
-            'message' => "{$file->original_name} berhasil disimpan.",
-        ]);
-    }
-
-    public function updateFile(
-        EmployeeFileRequest $request,
-        Karyawan $karyawan,
-        int $fileId,
-    ): RedirectResponse {
-        Gate::authorize('manageFiles', $karyawan);
-
-        $file = $karyawan->files()->findOrFail($fileId);
-
-        $companyCode = $this->companies->code();
-        abort_if($companyCode === null, 503, 'PAYROLL_COMPANY_CODE belum dikonfigurasi.');
-
-        $updated = $this->files->replaceEmployeeFile(
-            $request->file('file'),
-            $file,
-            $karyawan,
-            $companyCode,
-        );
-
-        return back()->with('toast', [
-            'type' => 'success',
-            'title' => 'Dokumen diganti',
-            'message' => "{$updated->original_name} berhasil menggantikan dokumen sebelumnya.",
-        ]);
-    }
-
-    public function destroyFile(Karyawan $karyawan, int $fileId): RedirectResponse
-    {
-        Gate::authorize('manageFiles', $karyawan);
-
-        $file = $karyawan->files()->findOrFail($fileId);
-        $name = $file->original_name;
-
-        $this->files->deleteEmployeeFile($file);
-
-        return back()->with('toast', [
-            'type' => 'success',
-            'title' => 'Dokumen dihapus',
-            'message' => "{$name} berhasil dihapus dari bucket lama.",
+            'message' => "{$file['original_name']} berhasil disimpan.",
         ]);
     }
 
@@ -405,9 +368,7 @@ class EmployeeController extends Controller
 
         $name = $karyawan->nama;
 
-        $paths = $karyawan->files()->pluck('path')->all();
         $karyawan->delete();
-        $this->files->deletePayrollPaths($paths);
 
         return back()->with('toast', [
             'type' => 'success',
@@ -716,55 +677,23 @@ class EmployeeController extends Controller
     }
 
     /**
-     * @return list<array{
-     *     id: int,
-     *     type: string,
-     *     type_label: string,
-     *     original_name: string,
-     *     mime_type: string|null,
-     *     file_size: int|null,
-     *     url: string|null,
-     *     source: string,
-     *     editable: bool
-     * }>
+     * @return array{files: list<array<string, mixed>>, error: string|null}
      */
-    private function employeeFiles(Karyawan $karyawan): array
+    private function employeeDocuments(Karyawan $karyawan): array
     {
-        return $this->employeeFileQuery($karyawan)
-            ->get()
-            ->map(fn (EmployeeFile $file): array => [
-                'id' => $file->id,
-                'type' => $file->type,
-                'type_label' => config(
-                    "payroll.applicant_document_labels.{$file->type}",
-                    ucfirst($file->type),
-                ),
-                'original_name' => $file->original_name,
-                'mime_type' => $file->mime_type,
-                'file_size' => $file->file_size,
-                'url' => $this->files->payrollUrl($file, $karyawan),
-                'source' => $file->source,
-                'editable' => (int) $file->karyawan_id === (int) $karyawan->id,
-            ])
-            ->all();
-    }
+        try {
+            return [
+                'files' => $this->documents->listFor($karyawan),
+                'error' => null,
+            ];
+        } catch (Throwable $exception) {
+            report($exception);
 
-    private function employeeFileQuery(Karyawan $karyawan): Builder
-    {
-        $reference = mb_strtolower(trim((string) $karyawan->id_file_karyawan));
-
-        return EmployeeFile::query()
-            ->where(function (Builder $query) use ($karyawan, $reference): void {
-                $query->where('karyawan_id', $karyawan->id);
-
-                if ($reference !== '') {
-                    $query->orWhereRaw(
-                        "LOWER(SUBSTRING_INDEX(SUBSTRING_INDEX(TRIM(path), '/', 3), '/', -1)) = ?",
-                        [$reference],
-                    );
-                }
-            })
-            ->orderBy('id');
+            return [
+                'files' => [],
+                'error' => 'Dokumen bucket lama belum dapat dibaca: '.$exception->getMessage(),
+            ];
+        }
     }
 
     /**

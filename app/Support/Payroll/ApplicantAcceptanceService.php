@@ -18,6 +18,7 @@ class ApplicantAcceptanceService
     public function __construct(
         private readonly PayrollCompanyContext $companies,
         private readonly ApplicantFileStorage $files,
+        private readonly EmployeeDocumentStorage $documents,
         private readonly PayrollAuditService $audit,
     ) {}
 
@@ -117,7 +118,7 @@ class ApplicantAcceptanceService
                 ]);
 
                 $copied = $this->files->copyApplicantFiles($applicant, $employee, $companyCode);
-                $this->files->recordsFor($copied, $employee);
+                $this->documents->forgetFor($employee);
             });
 
             $applicant->forceFill([
