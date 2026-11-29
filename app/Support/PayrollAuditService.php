@@ -42,6 +42,7 @@ class PayrollAuditService
         'employee_file_created' => 'Dokumen karyawan ditambahkan',
         'employee_file_updated' => 'Dokumen karyawan diganti',
         'employee_file_deleted' => 'Dokumen karyawan dihapus',
+        'employee_file_mapping_repaired' => 'Mapping dokumen karyawan diperbaiki',
         'payroll_setting_created' => 'Konfigurasi payroll dibuat',
         'payroll_setting_updated' => 'Konfigurasi payroll diubah',
         'payroll_setting_deleted' => 'Konfigurasi payroll dihapus',

@@ -12,6 +12,7 @@ use App\Http\Controllers\Admin\CalendarOverrideController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DeveloperSettingsController;
 use App\Http\Controllers\Admin\EmployeeController;
+use App\Http\Controllers\Admin\EmployeeFileRepairController;
 use App\Http\Controllers\Admin\GuideController;
 use App\Http\Controllers\Admin\MasterDataController;
 use App\Http\Controllers\Admin\NationalHolidayController;
@@ -178,6 +179,12 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
             ->name('developer-settings.copy-legacy-bucket.batch');
         Route::get('/developer-settings/bucket-usage', [DeveloperSettingsController::class, 'bucketUsage'])
             ->name('developer-settings.bucket-usage');
+        Route::get('/developer-settings/employee-files/preview', [EmployeeFileRepairController::class, 'preview'])
+            ->name('developer-settings.employee-files.preview');
+        Route::get('/developer-settings/employee-files/storage', [EmployeeFileRepairController::class, 'storage'])
+            ->name('developer-settings.employee-files.storage');
+        Route::post('/developer-settings/employee-files/repair', [EmployeeFileRepairController::class, 'repair'])
+            ->name('developer-settings.employee-files.repair');
         Route::get('/developer-settings/payroll-adjustments/preview', [PayrollAdjustmentImportController::class, 'preview'])
             ->name('developer-settings.payroll-adjustments.preview');
         Route::post('/developer-settings/payroll-adjustments/import', [PayrollAdjustmentImportController::class, 'store'])
