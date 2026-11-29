@@ -80,6 +80,27 @@ test('document repair refuses conflicting source file ids', function () {
         ->toThrow(RuntimeException::class);
 });
 
+test('preview returns employees sharing the same document reference', function () {
+    $company = Company::factory()->create(['code' => 'factory', 'name' => 'Yifang Factory']);
+    Karyawan::factory()->count(2)->sequence(
+        ['nip' => '10001', 'nama' => 'Karyawan Pertama'],
+        ['nip' => '10002', 'nama' => 'Karyawan Kedua'],
+    )->create([
+        'company_id' => $company->id,
+        'id_file_karyawan' => 'DUPLICATE-001',
+    ]);
+    $developer = User::factory()->create(['role' => 8]);
+
+    $response = $this->actingAs($developer)
+        ->getJson(route('admin.developer-settings.employee-files.preview'));
+
+    $response->assertOk()
+        ->assertJsonPath('ambiguous_reference_count', 1)
+        ->assertJsonPath('ambiguous_references.0.reference', 'duplicate-001')
+        ->assertJsonPath('ambiguous_references.0.employee_count', 2)
+        ->assertJsonCount(2, 'ambiguous_references.0.employees');
+});
+
 test('non developer cannot repair employee document mappings', function () {
     $superAdmin = User::factory()->create(['role' => 7]);
 

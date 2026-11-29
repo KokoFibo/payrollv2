@@ -26,6 +26,11 @@ class EmployeeFileRepairService
      *     correctly_mapped_files: int,
      *     unmatched_reference_files: int,
      *     ambiguous_reference_count: int,
+     *     ambiguous_references: list<array{
+     *         reference: string,
+     *         employee_count: int,
+     *         employees: list<array{id: int, nip: string|null, nama: string|null}>
+     *     }>,
      *     conflict_count: int,
      *     conflicts: list<array<string, mixed>>
      * }
@@ -51,7 +56,7 @@ class EmployeeFileRepairService
 
         if ($summary['ambiguous_reference_count'] > 0) {
             throw new \RuntimeException(
-                'Sebagian id_file_karyawan dipakai oleh lebih dari satu karyawan. Perbaiki data master terlebih dahulu.',
+                "{$summary['ambiguous_reference_count']} id_file_karyawan dipakai oleh lebih dari satu karyawan. Periksa rincian pada Preview Mapping.",
             );
         }
 
@@ -161,6 +166,11 @@ class EmployeeFileRepairService
      *         correctly_mapped_files: int,
      *         unmatched_reference_files: int,
      *         ambiguous_reference_count: int,
+     *         ambiguous_references: list<array{
+     *             reference: string,
+     *             employee_count: int,
+     *             employees: list<array{id: int, nip: string|null, nama: string|null}>
+     *         }>,
      *         conflict_count: int,
      *         conflicts: list<array<string, mixed>>
      *     }
@@ -177,6 +187,23 @@ class EmployeeFileRepairService
             ));
         $ambiguousReferences = $employeesByReference
             ->filter(fn (Collection $employees): bool => $employees->count() > 1);
+        $ambiguousReferenceDetails = $ambiguousReferences
+            ->take(100)
+            ->map(fn (Collection $employees, string $reference): array => [
+                'reference' => $reference,
+                'employee_count' => $employees->count(),
+                'employees' => $employees
+                    ->take(10)
+                    ->map(fn (Karyawan $employee): array => [
+                        'id' => (int) $employee->id,
+                        'nip' => $employee->nip !== null ? (string) $employee->nip : null,
+                        'nama' => $employee->nama !== null ? (string) $employee->nama : null,
+                    ])
+                    ->values()
+                    ->all(),
+            ])
+            ->values()
+            ->all();
         $files = DB::table('employee_files')
             ->orderBy('id')
             ->get(['id', 'karyawan_id', 'path', 'source_file_id']);
@@ -256,6 +283,7 @@ class EmployeeFileRepairService
                 'correctly_mapped_files' => $correctlyMappedFiles,
                 'unmatched_reference_files' => $unmatchedReferenceFiles,
                 'ambiguous_reference_count' => $ambiguousReferences->count(),
+                'ambiguous_references' => $ambiguousReferenceDetails,
                 'conflict_count' => count($conflicts),
                 'conflicts' => $conflicts,
             ],
