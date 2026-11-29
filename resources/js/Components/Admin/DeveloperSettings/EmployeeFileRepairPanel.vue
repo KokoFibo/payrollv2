@@ -18,14 +18,16 @@ const storageError = ref("");
 const form = useForm({});
 let loaded = false;
 
-const ambiguousReferenceCount = computed(() => Number(
-    preview.value?.ambiguous_reference_count ?? 0,
+const rehireReferenceCount = computed(() => Number(
+    preview.value?.rehire_reference_count ?? 0,
+));
+const unresolvedAmbiguousReferenceCount = computed(() => Number(
+    preview.value?.unresolved_ambiguous_reference_count ?? 0,
 ));
 const canRepair = computed(() => (
     preview.value
     && preview.value.candidate_files > 0
     && Number(preview.value.conflict_count) === 0
-    && ambiguousReferenceCount.value === 0
 ));
 
 async function loadPreview(force = false) {
@@ -91,7 +93,7 @@ function startRepair() {
     }
 
     confirm.require({
-        message: `${Number(preview.value.candidate_files).toLocaleString("id-ID")} dokumen akan dihubungkan ulang berdasarkan folder id_file_karyawan pada path dokumen.`,
+        message: `${Number(preview.value.candidate_files).toLocaleString("id-ID")} dokumen akan dihubungkan ulang. ${Number(preview.value.rehire_reference_count ?? 0).toLocaleString("id-ID")} ID rehire akan diarahkan ke karyawan aktif, sedangkan ${Number(preview.value.unresolved_ambiguous_reference_files ?? 0).toLocaleString("id-ID")} dokumen dengan ID ambigu akan dilewati.`,
         header: "Perbaiki mapping dokumen karyawan?",
         icon: "pi pi-wrench",
         rejectLabel: "Batal",
@@ -190,10 +192,46 @@ watch(
                 </div>
 
                 <div class="rounded-xl border border-sky-200 bg-sky-50/60 px-4 py-3 text-xs leading-5 text-sky-900 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-100">
-                    Mapping hanya dijalankan jika tidak ada konflik <span class="font-mono">source_file_id</span>
-                    dan setiap <span class="font-mono">id_file_karyawan</span> hanya dimiliki satu karyawan.
-                    Path yang tidak cocok dibiarkan tanpa perubahan.
+                    ID dengan satu karyawan aktif dan sisanya resigned dianggap rehire dan diarahkan ke karyawan aktif.
+                    ID duplikat lain, path yang tidak cocok, dan konflik <span class="font-mono">source_file_id</span>
+                    akan dilewati tanpa perubahan.
                 </div>
+
+                <Message
+                    v-if="rehireReferenceCount > 0"
+                    severity="info"
+                    :closable="false"
+                    class="mt-4"
+                >
+                    <div class="space-y-1 text-sm">
+                        <p class="font-bold">
+                            {{ Number(rehireReferenceCount).toLocaleString("id-ID") }}
+                            ID terdeteksi sebagai rehire.
+                        </p>
+                        <p>
+                            {{ Number(preview.rehire_reference_files ?? 0).toLocaleString("id-ID") }}
+                            dokumen akan diarahkan ke karyawan yang masih aktif.
+                        </p>
+                    </div>
+                </Message>
+
+                <Message
+                    v-if="unresolvedAmbiguousReferenceCount > 0"
+                    severity="warn"
+                    :closable="false"
+                    class="mt-4"
+                >
+                    <div class="space-y-1 text-sm">
+                        <p class="font-bold">
+                            {{ Number(unresolvedAmbiguousReferenceCount).toLocaleString("id-ID") }}
+                            ID duplikat belum dapat diputuskan.
+                        </p>
+                        <p>
+                            {{ Number(preview.unresolved_ambiguous_reference_files ?? 0).toLocaleString("id-ID") }}
+                            dokumen akan dilewati dan perlu diperiksa manual.
+                        </p>
+                    </div>
+                </Message>
 
                 <Message
                     v-if="!canRepair"
@@ -203,11 +241,6 @@ watch(
                 >
                     <div class="space-y-1 text-sm">
                         <p class="font-bold">Perbaikan belum dapat dijalankan.</p>
-                        <p v-if="ambiguousReferenceCount > 0">
-                            {{ Number(ambiguousReferenceCount).toLocaleString("id-ID") }}
-                            <span class="font-mono">id_file_karyawan</span>
-                            dipakai oleh lebih dari satu karyawan.
-                        </p>
                         <p v-if="Number(preview.conflict_count) > 0">
                             Ada {{ Number(preview.conflict_count).toLocaleString("id-ID") }} konflik
                             <span class="font-mono">source_file_id</span>.
@@ -226,6 +259,7 @@ watch(
                         <p class="text-sm font-bold text-amber-800 dark:text-amber-200">ID karyawan duplikat</p>
                         <p class="mt-1 text-xs text-amber-700/80 dark:text-amber-200/70">
                             Maksimal 100 ID ditampilkan. Karyawan per ID dibatasi 10 baris.
+                            Rehire diarahkan ke karyawan aktif; ID lain perlu diperiksa manual.
                         </p>
                     </div>
                     <div class="max-h-80 divide-y divide-amber-100 overflow-auto dark:divide-amber-900/40">
@@ -241,7 +275,17 @@ watch(
                                 <span class="text-xs text-slate-500 dark:text-slate-400">
                                     dipakai oleh {{ Number(ambiguous.employee_count).toLocaleString("id-ID") }} karyawan
                                 </span>
+                                <Tag :severity="ambiguous.classification === 'rehire' ? 'success' : 'warn'">
+                                    {{ ambiguous.classification === "rehire" ? "Rehire" : "Manual" }}
+                                </Tag>
                             </div>
+                            <p
+                                v-if="ambiguous.classification === 'rehire'"
+                                class="mt-2 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+                            >
+                                Dokumen diarahkan ke {{ ambiguous.resolved_nip || "tanpa NIP" }}
+                                · {{ ambiguous.resolved_name || "tanpa nama" }}
+                            </p>
                             <div class="mt-2 grid gap-1 text-xs text-slate-600 dark:text-slate-300 sm:grid-cols-2">
                                 <p
                                     v-for="employee in ambiguous.employees"
@@ -249,6 +293,7 @@ watch(
                                     class="truncate"
                                 >
                                     {{ employee.nip || "Tanpa NIP" }} · {{ employee.nama || "Tanpa nama" }}
+                                    · {{ employee.status_label || "Tanpa status" }}
                                 </p>
                             </div>
                         </div>
@@ -342,7 +387,8 @@ watch(
                 <p class="mt-1 text-xs text-emerald-800/80 dark:text-emerald-200/80">
                     {{ Number(result.connected_files).toLocaleString("id-ID") }} terhubung ·
                     {{ Number(result.orphan_files).toLocaleString("id-ID") }} orphan ·
-                    {{ Number(result.unmatched_reference_files).toLocaleString("id-ID") }} path tidak cocok
+                    {{ Number(result.unmatched_reference_files).toLocaleString("id-ID") }} path tidak cocok ·
+                    {{ Number(result.unresolved_ambiguous_reference_files ?? 0).toLocaleString("id-ID") }} dokumen ambigu dilewati
                 </p>
             </div>
         </template>

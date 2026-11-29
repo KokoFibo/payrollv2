@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\KaryawanStatus;
 use App\Models\Company;
 use App\Models\EmployeeFile;
 use App\Models\Karyawan;
@@ -83,8 +84,16 @@ test('document repair refuses conflicting source file ids', function () {
 test('preview returns employees sharing the same document reference', function () {
     $company = Company::factory()->create(['code' => 'factory', 'name' => 'Yifang Factory']);
     Karyawan::factory()->count(2)->sequence(
-        ['nip' => '10001', 'nama' => 'Karyawan Pertama'],
-        ['nip' => '10002', 'nama' => 'Karyawan Kedua'],
+        [
+            'nip' => '10001',
+            'nama' => 'Karyawan Pertama',
+            'status_karyawan' => KaryawanStatus::Pkwt->value,
+        ],
+        [
+            'nip' => '10002',
+            'nama' => 'Karyawan Kedua',
+            'status_karyawan' => KaryawanStatus::Resigned->value,
+        ],
     )->create([
         'company_id' => $company->id,
         'id_file_karyawan' => 'DUPLICATE-001',
@@ -96,9 +105,82 @@ test('preview returns employees sharing the same document reference', function (
 
     $response->assertOk()
         ->assertJsonPath('ambiguous_reference_count', 1)
+        ->assertJsonPath('rehire_reference_count', 1)
+        ->assertJsonPath('unresolved_ambiguous_reference_count', 0)
         ->assertJsonPath('ambiguous_references.0.reference', 'duplicate-001')
         ->assertJsonPath('ambiguous_references.0.employee_count', 2)
+        ->assertJsonPath('ambiguous_references.0.classification', 'rehire')
+        ->assertJsonPath('ambiguous_references.0.resolved_nip', '10001')
         ->assertJsonCount(2, 'ambiguous_references.0.employees');
+});
+
+test('document repair maps a rehire reference to the active employee', function () {
+    $company = Company::factory()->create(['code' => 'factory', 'name' => 'Yifang Factory']);
+    $activeEmployee = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'id_file_karyawan' => 'REHIRE-001',
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+    ]);
+    $resignedEmployee = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'id_file_karyawan' => 'REHIRE-001',
+        'status_karyawan' => KaryawanStatus::Resigned->value,
+    ]);
+    $file = EmployeeFile::query()->create([
+        'karyawan_id' => $resignedEmployee->id,
+        'type' => 'ktp',
+        'original_name' => 'ktp.webp',
+        'path' => 'employees/factory/REHIRE-001/ktp.webp',
+        'mime_type' => 'image/webp',
+        'file_size' => 100,
+        'source' => 'applicant',
+        'source_file_id' => 5,
+    ]);
+    $service = app(EmployeeFileRepairService::class);
+
+    $preview = $service->preview();
+    $result = $service->repair(User::factory()->create(['role' => 8]));
+
+    expect($preview['candidate_files'])->toBe(1)
+        ->and($preview['rehire_reference_count'])->toBe(1)
+        ->and($preview['rehire_reference_files'])->toBe(1)
+        ->and($preview['unresolved_ambiguous_reference_files'])->toBe(0)
+        ->and($result['repaired'])->toBe(1)
+        ->and($file->refresh()->karyawan_id)->toBe($activeEmployee->id);
+});
+
+test('document repair skips duplicate references without one active employee', function () {
+    $company = Company::factory()->create(['code' => 'factory', 'name' => 'Yifang Factory']);
+    Karyawan::factory()->count(2)->create([
+        'company_id' => $company->id,
+        'id_file_karyawan' => 'AMBIGUOUS-001',
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+    ]);
+    $currentEmployee = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'id_file_karyawan' => 'CURRENT-001',
+    ]);
+    $file = EmployeeFile::query()->create([
+        'karyawan_id' => $currentEmployee->id,
+        'type' => 'ktp',
+        'original_name' => 'ktp.webp',
+        'path' => 'employees/factory/AMBIGUOUS-001/ktp.webp',
+        'mime_type' => 'image/webp',
+        'file_size' => 100,
+        'source' => 'applicant',
+        'source_file_id' => 6,
+    ]);
+    $service = app(EmployeeFileRepairService::class);
+
+    $preview = $service->preview();
+    $result = $service->repair(User::factory()->create(['role' => 8]));
+
+    expect($preview['candidate_files'])->toBe(0)
+        ->and($preview['unresolved_ambiguous_reference_count'])->toBe(1)
+        ->and($preview['unresolved_ambiguous_reference_files'])->toBe(1)
+        ->and($result['repaired'])->toBe(0)
+        ->and($result['unresolved_ambiguous_reference_files'])->toBe(1)
+        ->and($file->refresh()->karyawan_id)->toBe($currentEmployee->id);
 });
 
 test('non developer cannot repair employee document mappings', function () {
