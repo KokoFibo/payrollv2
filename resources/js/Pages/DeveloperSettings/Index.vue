@@ -11,6 +11,7 @@ import EmptyState from "@/Components/Admin/EmptyState.vue";
 import AttendanceBulkCorrectionPanel from "@/Components/Admin/DeveloperSettings/AttendanceBulkCorrectionPanel.vue";
 import AttendanceCleanupPanel from "@/Components/Admin/DeveloperSettings/AttendanceCleanupPanel.vue";
 import CalendarOverridePanel from "@/Components/Admin/DeveloperSettings/CalendarOverridePanel.vue";
+import EmployeeFileRepairPanel from "@/Components/Admin/DeveloperSettings/EmployeeFileRepairPanel.vue";
 import NationalHolidayPanel from "@/Components/Admin/DeveloperSettings/NationalHolidayPanel.vue";
 import PayrollAdjustmentImportPanel from "@/Components/Admin/DeveloperSettings/PayrollAdjustmentImportPanel.vue";
 import ServerHealthMonitor from "@/Components/Admin/DeveloperSettings/ServerHealthMonitor.vue";
@@ -28,6 +29,7 @@ const props = defineProps({
     masterCopyResult: { type: Object, default: null },
     attendanceCleanupMonths: { type: Array, required: true },
     attendanceCleanupResult: { type: Object, default: null },
+    employeeFileRepairResult: { type: Object, default: null },
     payrollAdjustmentImportResult: { type: Object, default: null },
     nationalHolidays: { type: Array, required: true },
     calendarOverrides: { type: Array, required: true },
@@ -87,6 +89,7 @@ const resourceVisuals = {
 
 const navigationItems = computed(() => [
     { value: "server-health", section: "server-health", label: "Server Health", caption: "SSE on-demand", icon: "pi pi-server" },
+    { value: "employee-file-repair", section: "employee-file-repair", label: "Dokumen Karyawan", caption: "Remap & cek bucket", icon: "pi pi-images" },
     { value: "payroll-adjustment-import", section: "payroll-adjustment-import", label: "Import Bonus & Potongan", caption: "bonuspotongans source", icon: "pi pi-database" },
     { value: "bucket-copy", section: "bucket-copy", label: "Copy Bucket", caption: "yifang-payroll → payroll", icon: "pi pi-cloud-upload" },
     { value: "import", section: "import", label: "Copy Karyawan", caption: "Mapping & migrasi", icon: "pi pi-cloud-download" },
@@ -674,6 +677,13 @@ async function loadBucketUsage(refresh = false) {
 
             <section v-if="section === 'server-health'" class="space-y-4">
                 <ServerHealthMonitor />
+            </section>
+
+            <section v-show="section === 'employee-file-repair'" class="space-y-4">
+                <EmployeeFileRepairPanel
+                    :active="section === 'employee-file-repair'"
+                    :result="employeeFileRepairResult"
+                />
             </section>
 
             <section v-show="section === 'payroll-adjustment-import'" class="space-y-4">

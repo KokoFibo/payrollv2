@@ -54,6 +54,7 @@ class DeveloperSettingsController extends Controller
         if (! in_array($initialSection, [
             'work-schedules',
             'attendance-bulk',
+            'employee-file-repair',
             'payroll-adjustment-import',
         ], true)) {
             $initialSection = 'master';
@@ -246,6 +247,7 @@ class DeveloperSettingsController extends Controller
             'masterCopyResult' => session('master_copy_result'),
             'attendanceCleanupMonths' => $attendanceCleanupService->monthOptions(),
             'attendanceCleanupResult' => session('attendance_cleanup_result'),
+            'employeeFileRepairResult' => session('employee_file_repair_result'),
             'payrollAdjustmentImportResult' => session('payroll_adjustment_import_result'),
             'nationalHolidays' => $nationalHolidays,
             'calendarOverrides' => $calendarOverrides,
