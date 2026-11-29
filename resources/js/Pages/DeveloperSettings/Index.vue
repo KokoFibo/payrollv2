@@ -1,8 +1,7 @@
 <script setup>
-import { computed, reactive, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { Head, router, useForm } from "@inertiajs/vue3";
 import { useConfirm } from "primevue/useconfirm";
-import { useToast } from "primevue/usetoast";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 import StatCard from "@/Components/Admin/StatCard.vue";
@@ -11,7 +10,6 @@ import EmptyState from "@/Components/Admin/EmptyState.vue";
 import AttendanceBulkCorrectionPanel from "@/Components/Admin/DeveloperSettings/AttendanceBulkCorrectionPanel.vue";
 import AttendanceCleanupPanel from "@/Components/Admin/DeveloperSettings/AttendanceCleanupPanel.vue";
 import CalendarOverridePanel from "@/Components/Admin/DeveloperSettings/CalendarOverridePanel.vue";
-import EmployeeFileRepairPanel from "@/Components/Admin/DeveloperSettings/EmployeeFileRepairPanel.vue";
 import NationalHolidayPanel from "@/Components/Admin/DeveloperSettings/NationalHolidayPanel.vue";
 import PayrollAdjustmentImportPanel from "@/Components/Admin/DeveloperSettings/PayrollAdjustmentImportPanel.vue";
 import ServerHealthMonitor from "@/Components/Admin/DeveloperSettings/ServerHealthMonitor.vue";
@@ -29,7 +27,6 @@ const props = defineProps({
     masterCopyResult: { type: Object, default: null },
     attendanceCleanupMonths: { type: Array, required: true },
     attendanceCleanupResult: { type: Object, default: null },
-    employeeFileRepairResult: { type: Object, default: null },
     payrollAdjustmentImportResult: { type: Object, default: null },
     nationalHolidays: { type: Array, required: true },
     calendarOverrides: { type: Array, required: true },
@@ -41,11 +38,9 @@ const props = defineProps({
     counts: { type: Object, required: true },
     adminSalaryLimit: { type: Number, required: true },
     attendanceToleranceMinutes: { type: Number, required: true },
-    legacyBucketCopy: { type: Object, required: true },
 });
 
 const confirm = useConfirm();
-const toast = useToast();
 const section = ref(props.initialSection);
 const search = ref(props.filters.search);
 const perPage = ref(props.filters.perPage);
@@ -54,22 +49,6 @@ const dialogVisible = ref(false);
 const editingRecord = ref(null);
 const copying = ref(false);
 const copyingMasterData = ref(false);
-const copyingLegacyBucket = ref(false);
-const bucketCopyCancelled = ref(false);
-const bucketCopyAbortController = ref(null);
-const legacyBucketNips = ref("");
-const bucketUsage = ref(null);
-const bucketUsageLoading = ref(false);
-const bucketUsageError = ref("");
-const legacyBucketResult = reactive({
-    total: props.legacyBucketCopy.eligible_employees,
-    processed: 0,
-    copied: 0,
-    skipped: 0,
-    withoutSource: 0,
-    notFound: [],
-    errors: [],
-});
 const mappingReviewed = ref(false);
 const salaryLimitForm = useForm({
     admin_salary_limit: props.adminSalaryLimit,
@@ -89,9 +68,7 @@ const resourceVisuals = {
 
 const navigationItems = computed(() => [
     { value: "server-health", section: "server-health", label: "Server Health", caption: "SSE on-demand", icon: "pi pi-server" },
-    { value: "employee-file-repair", section: "employee-file-repair", label: "Dokumen Karyawan", caption: "Remap & cek bucket", icon: "pi pi-images" },
     { value: "payroll-adjustment-import", section: "payroll-adjustment-import", label: "Import Bonus & Potongan", caption: "bonuspotongans source", icon: "pi pi-database" },
-    { value: "bucket-copy", section: "bucket-copy", label: "Copy Bucket", caption: "yifang-payroll → payroll", icon: "pi pi-cloud-upload" },
     { value: "import", section: "import", label: "Copy Karyawan", caption: "Mapping & migrasi", icon: "pi pi-cloud-download" },
     { value: "holidays", section: "holidays", label: "Hari Libur", caption: "Kalender nasional", icon: "pi pi-calendar" },
     { value: "calendar-overrides", section: "calendar-overrides", label: "Pengecualian Kalender", caption: "Libur per company", icon: "pi pi-calendar-clock" },
@@ -118,11 +95,6 @@ const form = useForm({
 const previewData = computed(() => props.preview?.data);
 const previewSummary = computed(() => previewData.value?.summary ?? {});
 const sourceDatabaseLabel = computed(() => props.sourceDatabase || "configured source database");
-const legacyBucketProgress = computed(() => (
-    legacyBucketResult.total > 0
-        ? Math.round((legacyBucketResult.processed / legacyBucketResult.total) * 100)
-        : 0
-));
 
 watch(
     () => props.resource,
@@ -156,10 +128,6 @@ function onSearch() {
 function selectSection(item) {
     if (item.section !== "master") {
         section.value = item.section;
-
-        if (item.section === "bucket-copy" && !bucketUsage.value && !bucketUsageLoading.value) {
-            loadBucketUsage();
-        }
 
         return;
     }
@@ -306,192 +274,6 @@ function copyMasterData() {
     });
 }
 
-function xsrfToken() {
-    const cookie = document.cookie
-        .split("; ")
-        .find((item) => item.startsWith("XSRF-TOKEN="));
-
-    return cookie ? decodeURIComponent(cookie.split("=").slice(1).join("=")) : "";
-}
-
-function startLegacyBucketCopy() {
-    if (copyingLegacyBucket.value) {
-        return;
-    }
-
-    confirm.require({
-        message: "File dari bucket yifang-payroll/Applicants/{id_file_karyawan}/ akan disalin ke bucket payroll. File sumber tidak dihapus dan file tujuan yang sudah ada akan dilewati.",
-        header: "Copy bucket karyawan?",
-        icon: "pi pi-cloud-upload",
-        rejectLabel: "Batal",
-        acceptLabel: "Mulai Copy",
-        rejectClass: "p-button-secondary p-button-outlined",
-        accept: runLegacyBucketCopy,
-    });
-}
-
-function selectedLegacyBucketNips() {
-    return [...new Set(
-        legacyBucketNips.value
-            .split(/[\s,;]+/)
-            .map((value) => Number(value))
-            .filter((value) => Number.isInteger(value) && value > 0),
-    )];
-}
-
-function startSelectedLegacyBucketCopy() {
-    const nips = selectedLegacyBucketNips();
-
-    if (nips.length === 0) {
-        toast.add({
-            severity: "warn",
-            summary: "NIP belum diisi",
-            detail: "Masukkan minimal satu NIP karyawan baru.",
-            life: 5000,
-        });
-
-        return;
-    }
-
-    confirm.require({
-        message: `Copy file hanya untuk ${nips.length.toLocaleString("id-ID")} NIP terpilih tanpa memindai seluruh bucket?`,
-        header: "Copy beberapa karyawan?",
-        icon: "pi pi-cloud-upload",
-        rejectLabel: "Batal",
-        acceptLabel: "Mulai Copy",
-        rejectClass: "p-button-secondary p-button-outlined",
-        accept: () => runLegacyBucketCopy(nips),
-    });
-}
-
-function cancelLegacyBucketCopy() {
-    bucketCopyCancelled.value = true;
-    bucketCopyAbortController.value?.abort();
-}
-
-async function runLegacyBucketCopy(nips = []) {
-    copyingLegacyBucket.value = true;
-    bucketCopyCancelled.value = false;
-    bucketCopyAbortController.value = new AbortController();
-    Object.assign(legacyBucketResult, {
-        total: nips.length || props.legacyBucketCopy.eligible_employees,
-        processed: 0,
-        copied: 0,
-        skipped: 0,
-        withoutSource: 0,
-        notFound: [],
-        errors: [],
-    });
-
-    let offset = 0;
-
-    try {
-        while (true) {
-            const response = await fetch(
-                route("admin.developer-settings.copy-legacy-bucket.batch"),
-                {
-                    method: "POST",
-                    credentials: "same-origin",
-                    headers: {
-                        Accept: "application/json",
-                        "Content-Type": "application/json",
-                        "X-XSRF-TOKEN": xsrfToken(),
-                    },
-                    signal: bucketCopyAbortController.value.signal,
-                    body: JSON.stringify(nips.length
-                        ? { nips }
-                        : {
-                            offset,
-                            limit: 100,
-                            refresh_index: offset === 0,
-                        }),
-                },
-            );
-            const result = await response.json();
-
-            if (!response.ok) {
-                throw new Error(result.message || "Copy bucket gagal.");
-            }
-
-            legacyBucketResult.total = result.total_employees;
-            legacyBucketResult.processed = result.next_offset;
-            legacyBucketResult.copied += result.files_copied;
-            legacyBucketResult.skipped += result.files_skipped;
-            legacyBucketResult.withoutSource += result.employees_without_source;
-            legacyBucketResult.notFound = result.not_found_nips ?? [];
-            legacyBucketResult.errors.push(...result.errors);
-            offset = result.next_offset;
-
-            if (!result.has_more || result.processed_employees === 0) {
-                break;
-            }
-        }
-
-        if (bucketCopyCancelled.value) {
-            toast.add({
-                severity: "info",
-                summary: "Copy bucket dibatalkan",
-                detail: "Batch yang sudah selesai tetap tersimpan dan dapat dilanjutkan dengan menjalankan ulang copy.",
-                life: 6000,
-            });
-        } else {
-            toast.add({
-                severity: "success",
-                summary: "Copy bucket selesai",
-                detail: `${legacyBucketResult.copied.toLocaleString("id-ID")} file disalin.`,
-                life: 5000,
-            });
-        }
-    } catch (error) {
-        if (bucketCopyCancelled.value || error.name === "AbortError") {
-            toast.add({
-                severity: "info",
-                summary: "Copy bucket dibatalkan",
-                detail: "File yang sudah tersalin tidak akan diduplikasi saat proses dijalankan kembali.",
-                life: 6000,
-            });
-
-            return;
-        }
-
-        toast.add({
-            severity: "error",
-            summary: "Copy bucket gagal",
-            detail: error.message,
-            life: 7000,
-        });
-    } finally {
-        copyingLegacyBucket.value = false;
-        bucketCopyAbortController.value = null;
-    }
-}
-
-async function loadBucketUsage(refresh = false) {
-    bucketUsageLoading.value = true;
-    bucketUsageError.value = "";
-
-    try {
-        const response = await fetch(
-            route("admin.developer-settings.bucket-usage", { refresh: refresh ? 1 : 0 }),
-            {
-                method: "GET",
-                credentials: "same-origin",
-                headers: { Accept: "application/json" },
-            },
-        );
-        const result = await response.json();
-
-        if (!response.ok) {
-            throw new Error(result.message || "Penggunaan bucket gagal dihitung.");
-        }
-
-        bucketUsage.value = result;
-    } catch (error) {
-        bucketUsageError.value = error.message;
-    } finally {
-        bucketUsageLoading.value = false;
-    }
-}
 </script>
 
 <template>
@@ -679,190 +461,12 @@ async function loadBucketUsage(refresh = false) {
                 <ServerHealthMonitor />
             </section>
 
-            <section v-show="section === 'employee-file-repair'" class="space-y-4">
-                <EmployeeFileRepairPanel
-                    :active="section === 'employee-file-repair'"
-                    :result="employeeFileRepairResult"
-                />
-            </section>
-
             <section v-show="section === 'payroll-adjustment-import'" class="space-y-4">
                 <PayrollAdjustmentImportPanel
                     :active="section === 'payroll-adjustment-import'"
                     :source-database="sourceDatabase"
                     :result="payrollAdjustmentImportResult"
                 />
-            </section>
-
-            <section v-show="section === 'bucket-copy'" class="space-y-4">
-                <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
-                    <template #title>
-                        <div class="flex flex-col gap-4 px-1 lg:flex-row lg:items-start lg:justify-between">
-                            <div>
-                                <h2 class="text-base font-bold text-slate-950 dark:text-white">Copy Bucket Karyawan</h2>
-                                <p class="mt-1 max-w-3xl text-xs font-normal leading-5 text-slate-500 dark:text-slate-400">
-                                    Menyalin file berdasarkan <span class="font-semibold">id_file_karyawan</span>. File sumber tidak dihapus, file tujuan yang sudah ada dilewati, dan metadata dokumen karyawan dibuat otomatis.
-                                </p>
-                            </div>
-                            <div class="flex flex-wrap gap-2">
-                                <Button
-                                    v-if="!copyingLegacyBucket"
-                                    label="Mulai Copy Bucket"
-                                    icon="pi pi-cloud-upload"
-                                    severity="danger"
-                                    :disabled="legacyBucketCopy.eligible_employees === 0"
-                                    @click="startLegacyBucketCopy"
-                                />
-                                <Button
-                                    v-else
-                                    label="Batalkan Copy"
-                                    icon="pi pi-times"
-                                    severity="secondary"
-                                    outlined
-                                    @click="cancelLegacyBucketCopy"
-                                />
-                            </div>
-                        </div>
-                    </template>
-                    <template #content>
-                        <div class="space-y-5">
-                            <div class="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-950/40">
-                                <div class="flex flex-wrap items-start justify-between gap-3">
-                                    <div>
-                                        <h3 class="text-sm font-bold text-slate-900 dark:text-white">Penggunaan semua bucket</h3>
-                                        <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                                            Total objek dan ukuran dihitung langsung dari S3. Hasil disimpan sementara selama 5 menit.
-                                        </p>
-                                    </div>
-                                    <Button
-                                        label="Hitung Ulang"
-                                        icon="pi pi-refresh"
-                                        size="small"
-                                        severity="secondary"
-                                        outlined
-                                        :loading="bucketUsageLoading"
-                                        @click="loadBucketUsage(true)"
-                                    />
-                                </div>
-
-                                <ProgressBar v-if="bucketUsageLoading && !bucketUsage" mode="indeterminate" class="mt-4" />
-                                <Message v-if="bucketUsageError" severity="error" :closable="false" class="mt-4">
-                                    {{ bucketUsageError }}
-                                </Message>
-
-                                <template v-if="bucketUsage">
-                                    <div class="mt-4 rounded-xl bg-slate-950 px-4 py-3 text-white">
-                                        <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Total seluruh bucket</p>
-                                        <p class="mt-1 text-2xl font-bold">{{ bucketUsage.total_formatted }}</p>
-                                    </div>
-                                    <div class="mt-3 grid gap-3 lg:grid-cols-3">
-                                        <div
-                                            v-for="bucket in bucketUsage.buckets"
-                                            :key="bucket.key"
-                                            class="rounded-xl border border-slate-200 p-3 dark:border-slate-800"
-                                        >
-                                            <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">{{ bucket.label }}</p>
-                                            <p class="mt-1 truncate font-mono text-xs text-slate-400">{{ bucket.bucket || "Belum dikonfigurasi" }}</p>
-                                            <p class="mt-2 text-lg font-bold text-slate-950 dark:text-white">{{ bucket.formatted }}</p>
-                                            <p class="text-xs text-slate-500 dark:text-slate-400">{{ bucket.objects.toLocaleString("id-ID") }} objek</p>
-                                            <p v-if="bucket.error" class="mt-2 text-[11px] leading-4 text-red-600 dark:text-red-300">{{ bucket.error }}</p>
-                                        </div>
-                                    </div>
-                                </template>
-                            </div>
-
-                            <div class="grid gap-3 lg:grid-cols-2">
-                                <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/40">
-                                    <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Bucket sumber</p>
-                                    <p class="mt-2 font-mono text-sm font-semibold text-slate-900 dark:text-white">s3://{{ legacyBucketCopy.source_bucket }}</p>
-                                    <p class="mt-1 font-mono text-xs text-slate-500 dark:text-slate-400">{{ legacyBucketCopy.source_pattern }}</p>
-                                </div>
-                                <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/20">
-                                    <p class="text-[11px] font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-300">Bucket tujuan</p>
-                                    <p class="mt-2 font-mono text-sm font-semibold text-emerald-900 dark:text-white">payroll_s3</p>
-                                    <p class="mt-1 font-mono text-xs text-emerald-700 dark:text-emerald-300">{{ legacyBucketCopy.target_pattern }}</p>
-                                </div>
-                            </div>
-
-                            <div class="rounded-xl border border-sky-200 bg-sky-50/60 p-4 dark:border-sky-500/30 dark:bg-sky-500/10">
-                                <div class="flex flex-col gap-3 lg:flex-row lg:items-end">
-                                    <FormField label="Copy cepat berdasarkan NIP" class="flex-1">
-                                        <InputText
-                                            v-model="legacyBucketNips"
-                                            placeholder="Contoh: 1001, 1002, 1003"
-                                            class="w-full"
-                                        />
-                                    </FormField>
-                                    <Button
-                                        label="Copy NIP Terpilih"
-                                        icon="pi pi-bolt"
-                                        severity="help"
-                                        class="w-full lg:w-auto"
-                                        :loading="copyingLegacyBucket"
-                                        :disabled="copyingLegacyBucket || !legacyBucketNips.trim()"
-                                        @click="startSelectedLegacyBucketCopy"
-                                    />
-                                </div>
-                                <p class="mt-2 text-xs leading-5 text-sky-800 dark:text-sky-200">
-                                    Mode ini hanya membaca folder <span class="font-mono">Applicants/{id_file_karyawan}/</span>
-                                    milik NIP terpilih. Tidak ada pemindaian seluruh bucket sumber atau tujuan.
-                                </p>
-                            </div>
-
-                            <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                                <div class="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-                                    <p class="text-xs text-slate-400">Employee</p>
-                                    <p class="mt-1 text-xl font-bold text-slate-950 dark:text-white">{{ legacyBucketResult.total.toLocaleString("id-ID") }}</p>
-                                </div>
-                                <div class="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-                                    <p class="text-xs text-slate-400">Diproses</p>
-                                    <p class="mt-1 text-xl font-bold text-slate-950 dark:text-white">{{ legacyBucketResult.processed.toLocaleString("id-ID") }}</p>
-                                </div>
-                                <div class="rounded-xl border border-emerald-200 p-3 dark:border-emerald-900/50">
-                                    <p class="text-xs text-emerald-600 dark:text-emerald-300">Disalin</p>
-                                    <p class="mt-1 text-xl font-bold text-emerald-700 dark:text-emerald-300">{{ legacyBucketResult.copied.toLocaleString("id-ID") }}</p>
-                                </div>
-                                <div class="rounded-xl border border-amber-200 p-3 dark:border-amber-900/50">
-                                    <p class="text-xs text-amber-600 dark:text-amber-300">Dilewati</p>
-                                    <p class="mt-1 text-xl font-bold text-amber-700 dark:text-amber-300">{{ legacyBucketResult.skipped.toLocaleString("id-ID") }}</p>
-                                </div>
-                            </div>
-
-                            <div v-if="copyingLegacyBucket || legacyBucketResult.processed > 0" class="space-y-2">
-                                <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                                    <span>Progress {{ legacyBucketProgress }}%</span>
-                                    <span>{{ legacyBucketResult.processed.toLocaleString("id-ID") }} / {{ legacyBucketResult.total.toLocaleString("id-ID") }}</span>
-                                </div>
-                                <ProgressBar :value="legacyBucketProgress" :show-value="false" />
-                                <p v-if="copyingLegacyBucket" class="text-[11px] text-slate-400">
-                                    Pembatalan menghentikan pengiriman batch berikutnya. Batch yang sedang berjalan dapat menyelesaikan maksimal 100 employee.
-                                </p>
-                            </div>
-
-                            <div v-if="legacyBucketResult.withoutSource > 0" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
-                                {{ legacyBucketResult.withoutSource.toLocaleString("id-ID") }} employee tidak memiliki file pada folder sumber.
-                            </div>
-
-                            <div v-if="legacyBucketResult.notFound.length" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
-                                NIP tidak ditemukan atau belum memiliki ID file:
-                                <span class="font-mono">{{ legacyBucketResult.notFound.join(", ") }}</span>
-                            </div>
-
-                            <div v-if="legacyBucketResult.errors.length" class="space-y-2">
-                                <p class="text-sm font-bold text-red-700 dark:text-red-300">File gagal diproses</p>
-                                <div class="max-h-56 space-y-2 overflow-y-auto">
-                                    <div
-                                        v-for="error in legacyBucketResult.errors"
-                                        :key="`${error.nip}-${error.message}`"
-                                        class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300"
-                                    >
-                                        <span class="font-bold">NIP {{ error.nip }}</span> · {{ error.message }}
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </template>
-                </Card>
             </section>
 
             <section v-show="section === 'holidays'" class="space-y-4">

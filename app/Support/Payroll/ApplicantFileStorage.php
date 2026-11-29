@@ -31,17 +31,23 @@ class ApplicantFileStorage
         }
     }
 
-    public function payrollUrl(EmployeeFile $file): ?string
+    public function payrollUrl(EmployeeFile $file, Karyawan $employee): ?string
     {
         try {
+            $path = $this->resolveEmployeeFilePath($file, $employee);
+
+            if ($path === null) {
+                return null;
+            }
+
             if (config('payroll.files.visibility', 'private') === 'private') {
                 return $this->payrollDisk()->temporaryUrl(
-                    $file->path,
+                    $path,
                     now()->addMinutes((int) config('payroll.files.url_ttl_minutes', 10)),
                 );
             }
 
-            return $this->payrollDisk()->url($file->path);
+            return $this->payrollDisk()->url($path);
         } catch (\Throwable $exception) {
             report($exception);
 
@@ -146,7 +152,7 @@ class ApplicantFileStorage
         Karyawan $employee,
         string $companyCode,
     ): EmployeeFile {
-        $oldPath = $file->path;
+        $oldPath = $this->resolveEmployeeFilePath($file, $employee) ?? $file->path;
         $stored = $this->putEmployeeUpload($upload, $file->type, $employee, $companyCode);
 
         try {
@@ -251,6 +257,50 @@ class ApplicantFileStorage
 
     private function employeeFileDirectory(Karyawan $employee, string $companyCode): string
     {
+        $reference = $this->employeeReference($employee);
+
+        return "employees/{$companyCode}/{$reference}";
+    }
+
+    private function resolveEmployeeFilePath(EmployeeFile $file, Karyawan $employee): ?string
+    {
+        $disk = $this->payrollDisk();
+
+        if ($disk->exists($file->path)) {
+            return $file->path;
+        }
+
+        $filename = basename(str_replace('\\', '/', $file->path));
+        $reference = preg_replace(
+            '/[^A-Za-z0-9_-]/',
+            '_',
+            trim((string) $employee->id_file_karyawan),
+        );
+
+        if ($reference === null || $reference === '') {
+            return null;
+        }
+
+        $prefix = trim((string) config('payroll.files.legacy_prefix', 'Applicants'), '/');
+        $companyCode = trim((string) config('payroll.company_code', 'factory'), '/');
+        $candidates = array_values(array_unique(array_filter([
+            $filename !== '' ? "{$prefix}/{$reference}/{$filename}" : null,
+            $filename !== ''
+                ? "{$prefix}/{$companyCode}/{$reference}/{$filename}"
+                : null,
+        ])));
+
+        foreach ($candidates as $path) {
+            if ($disk->exists($path)) {
+                return $path;
+            }
+        }
+
+        return null;
+    }
+
+    private function employeeReference(Karyawan $employee): string
+    {
         $reference = preg_replace(
             '/[^A-Za-z0-9_-]/',
             '_',
@@ -261,7 +311,7 @@ class ApplicantFileStorage
             throw new RuntimeException('id_file_karyawan karyawan belum tersedia.');
         }
 
-        return "employees/{$companyCode}/{$reference}";
+        return $reference;
     }
 
     private function payrollDisk(): Filesystem

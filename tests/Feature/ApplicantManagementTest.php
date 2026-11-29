@@ -7,6 +7,7 @@ use App\Models\Company;
 use App\Models\EmployeeFile;
 use App\Models\Karyawan;
 use App\Models\User;
+use App\Support\Payroll\ApplicantFileStorage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -199,36 +200,6 @@ test('deleting employee file only removes the payroll copy', function () {
         ->and(Storage::disk('applicant_s3')->exists($applicantPath))->toBeTrue();
 });
 
-test('employee file relocation command uses the applicant id folder', function () {
-    $applicantCompany = createApplicantCompany('factory', 'Yifang Factory');
-    $payrollCompany = createPayrollCompany('factory', 'Yifang Factory');
-    $applicant = createApplicant($applicantCompany);
-    $employee = createEmployee($payrollCompany, [
-        'source_applicant_id' => $applicant->id,
-        'id_file_karyawan' => null,
-    ]);
-    $oldPath = "employees/factory/{$employee->nip}/ktp-old.webp";
-    Storage::disk('payroll_s3')->put($oldPath, 'payroll-content');
-    $file = EmployeeFile::query()->create([
-        'karyawan_id' => $employee->id,
-        'type' => 'ktp',
-        'original_name' => 'ktp.webp',
-        'path' => $oldPath,
-        'mime_type' => 'image/webp',
-        'file_size' => 10,
-        'source' => 'applicant',
-    ]);
-
-    $this->artisan('payroll:relocate-employee-files')->assertSuccessful();
-
-    $target = "employees/factory/{$applicant->applicant_id}/ktp-old.webp";
-
-    expect($employee->fresh()->id_file_karyawan)->toBe($applicant->applicant_id)
-        ->and($file->fresh()->path)->toBe($target)
-        ->and(Storage::disk('payroll_s3')->exists($oldPath))->toBeFalse()
-        ->and(Storage::disk('payroll_s3')->exists($target))->toBeTrue();
-});
-
 test('deleting applicant permanently removes database rows and source bucket files', function () {
     $company = createApplicantCompany('factory', 'Yifang Factory');
     $applicant = createApplicant($company);
@@ -290,6 +261,39 @@ test('employee list is scoped to configured company and detail includes copied f
             ->where('employee.uuid', $factoryEmployee->uuid)
             ->where('employee.nama', 'Factory Employee')
             ->has('files', 1));
+});
+
+test('employee detail resolves legacy bucket files through the employee reference', function () {
+    config(['payroll.files.visibility' => 'public']);
+    $company = createPayrollCompany('factory', 'Yifang Factory');
+    $employee = createEmployee($company, ['id_file_karyawan' => 'LEGACY-DOC-001']);
+    $otherEmployee = createEmployee($company, ['id_file_karyawan' => 'OTHER-DOC-001']);
+    Storage::disk('payroll_s3')->put(
+        'Applicants/LEGACY-DOC-001/ktp.webp',
+        'legacy-content',
+    );
+    $file = EmployeeFile::query()->create([
+        'karyawan_id' => $otherEmployee->id,
+        'type' => 'ktp',
+        'original_name' => 'ktp.webp',
+        'path' => 'employees/factory/LEGACY-DOC-001/ktp.webp',
+        'mime_type' => 'image/webp',
+        'file_size' => 100,
+        'source' => 'applicant',
+        'source_file_id' => 9,
+    ]);
+    $url = app(ApplicantFileStorage::class)->payrollUrl($file, $employee);
+
+    $this->actingAs(User::factory()->create(['role' => 6]))
+        ->get(route('admin.employees.show', $employee->uuid))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Employees/Show')
+            ->has('files', 1)
+            ->where('files.0.id', $file->id)
+            ->where('files.0.editable', false));
+
+    expect($url)->toBeString();
 });
 
 test('admin cannot permanently delete applicant', function () {

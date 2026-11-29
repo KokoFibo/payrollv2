@@ -85,6 +85,10 @@ function isPdf(file) {
     );
 }
 
+function canMutateFile(file) {
+    return canMutateDocuments.value && file.editable !== false;
+}
+
 function formatSize(bytes) {
     if (!bytes) {
         return "";
@@ -158,7 +162,7 @@ function removeFile(file) {
     }
 
     confirm.require({
-        message: `${file.original_name} akan dihapus permanen dari bucket payroll. File sumber applicant tidak berubah.`,
+        message: `${file.original_name} akan dihapus permanen dari bucket lama. File sumber applicant tidak berubah.`,
         header: "Hapus dokumen payroll?",
         icon: "pi pi-exclamation-triangle",
         rejectLabel: "Batal",
@@ -369,7 +373,12 @@ onBeforeUnmount(() => {
                                         <p class="mt-1 truncate text-xs text-slate-400">{{ file.original_name }}</p>
                                         <p v-if="file.file_size" class="mt-1 text-[11px] text-slate-400">{{ formatSize(file.file_size) }}</p>
                                     </div>
-                                    <div v-if="canMutateDocuments" class="flex items-center gap-1">
+                                    <Tag
+                                        v-if="file.editable === false"
+                                        severity="secondary"
+                                        value="Legacy · baca saja"
+                                    />
+                                    <div v-if="canMutateFile(file)" class="flex items-center gap-1">
                                         <Button
                                             label="Ganti"
                                             icon="pi pi-upload"
