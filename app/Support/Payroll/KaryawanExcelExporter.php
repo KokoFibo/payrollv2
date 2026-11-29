@@ -3,6 +3,8 @@
 namespace App\Support\Payroll;
 
 use App\Models\Karyawan;
+use App\Models\User;
+use App\Support\AdminSalaryVisibility;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -56,11 +58,19 @@ class KaryawanExcelExporter
         16,
     ];
 
+    public function __construct(
+        private AdminSalaryVisibility $salaryVisibility,
+    ) {}
+
     /**
      * @param  iterable<int, Karyawan>  $karyawans
      */
-    public function export(iterable $karyawans, ?string $filename = null): string
-    {
+    public function export(
+        iterable $karyawans,
+        ?string $filename = null,
+        ?User $viewer = null,
+        ?string $title = null,
+    ): string {
         $directory = storage_path('app/private/exports');
         File::ensureDirectoryExists($directory);
 
@@ -69,7 +79,7 @@ class KaryawanExcelExporter
         $sheetPath = $outputPath.'.sheet.xml';
 
         try {
-            $this->writeWorksheet($karyawans, $sheetPath);
+            $this->writeWorksheet($karyawans, $sheetPath, $viewer, $title);
             $this->writeArchive($outputPath, $sheetPath);
         } finally {
             if (File::exists($sheetPath)) {
@@ -83,8 +93,12 @@ class KaryawanExcelExporter
     /**
      * @param  iterable<int, Karyawan>  $karyawans
      */
-    private function writeWorksheet(iterable $karyawans, string $sheetPath): void
-    {
+    private function writeWorksheet(
+        iterable $karyawans,
+        string $sheetPath,
+        ?User $viewer,
+        ?string $title,
+    ): void {
         $handle = fopen($sheetPath, 'wb');
 
         if ($handle === false) {
@@ -92,14 +106,14 @@ class KaryawanExcelExporter
         }
 
         fwrite($handle, $this->worksheetPrefix());
-        fwrite($handle, $this->titleRow());
+        fwrite($handle, $this->titleRow($title));
         fwrite($handle, $this->subtitleRow());
         fwrite($handle, $this->headerRow());
 
         $rowNumber = 5;
 
         foreach ($karyawans as $karyawan) {
-            fwrite($handle, $this->dataRow($karyawan, $rowNumber));
+            fwrite($handle, $this->dataRow($karyawan, $rowNumber, $viewer));
             $rowNumber++;
         }
 
@@ -144,9 +158,11 @@ class KaryawanExcelExporter
             XML;
     }
 
-    private function titleRow(): string
+    private function titleRow(?string $title = null): string
     {
-        return '<row r="1" ht="34" customHeight="1">'.$this->inlineStringCell('A1', 'Data Karyawan', 1).'</row>';
+        return '<row r="1" ht="34" customHeight="1">'
+            .$this->inlineStringCell('A1', $title ?? 'Data Karyawan', 1)
+            .'</row>';
     }
 
     private function subtitleRow(): string
@@ -167,8 +183,10 @@ class KaryawanExcelExporter
         return '<row r="4" ht="26" customHeight="1">'.$cells.'</row>';
     }
 
-    private function dataRow(Karyawan $karyawan, int $rowNumber): string
+    private function dataRow(Karyawan $karyawan, int $rowNumber, ?User $viewer): string
     {
+        $maskSalary = $viewer instanceof User
+            && $this->salaryVisibility->shouldMaskSalary($karyawan, $viewer);
         $values = [
             $karyawan->nip,
             $karyawan->nama,
@@ -187,7 +205,7 @@ class KaryawanExcelExporter
             $karyawan->metode_penggajian?->label(),
             $karyawan->no_npwp,
             $karyawan->ptkp,
-            $karyawan->gaji_pokok,
+            $maskSalary ? 'Disembunyikan' : $karyawan->gaji_pokok,
             $karyawan->gaji_overtime,
             $karyawan->gaji_bpjs,
         ];

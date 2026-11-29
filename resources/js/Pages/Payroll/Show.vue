@@ -1,5 +1,6 @@
 <script setup>
-import { Head, Link, router } from "@inertiajs/vue3";
+import { Head, Link, router, usePage } from "@inertiajs/vue3";
+import { computed } from "vue";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 import StatCard from "@/Components/Admin/StatCard.vue";
@@ -9,6 +10,12 @@ const props = defineProps({
     period: { type: Object, required: true },
     items: { type: Object, required: true },
 });
+
+const page = usePage();
+const canMutate = computed(() => (
+    Number(page.props.auth?.user?.role) === 8
+    || !page.props.auth?.can?.mutationLocked
+));
 
 const currency = new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -56,8 +63,8 @@ function statusSeverity(status) {
                         <Button label="Kembali" icon="pi pi-arrow-left" severity="secondary" outlined />
                     </Link>
                     <Button label="Print" icon="pi pi-print" severity="secondary" outlined @click="printPage" />
-                    <Button v-if="period.status === 'draft'" label="Proses payroll" icon="pi pi-check" severity="danger" @click="processPeriod" />
-                    <Button v-if="period.status === 'processed'" label="Tandai dibayar" icon="pi pi-wallet" severity="success" @click="markPaid" />
+                    <Button v-if="canMutate && period.status === 'draft'" label="Proses payroll" icon="pi pi-check" severity="danger" @click="processPeriod" />
+                    <Button v-if="canMutate && period.status === 'processed'" label="Tandai dibayar" icon="pi pi-wallet" severity="success" @click="markPaid" />
                 </template>
             </PageHeader>
 
@@ -95,9 +102,31 @@ function statusSeverity(status) {
                         <Column header="Gaji Pokok" style="min-width: 135px"><template #body="{ data }">{{ currency.format(data.base_salary) }}</template></Column>
                         <Column header="Overtime" style="min-width: 125px"><template #body="{ data }">{{ currency.format(data.overtime_salary) }}</template></Column>
                         <Column header="Tunjangan" style="min-width: 125px"><template #body="{ data }">{{ currency.format(data.allowances) }}</template></Column>
-                        <Column header="Bonus" style="min-width: 120px"><template #body="{ data }">{{ currency.format(data.bonus) }}</template></Column>
+                        <Column header="Bonus" style="min-width: 180px">
+                            <template #body="{ data }">
+                                <p class="font-semibold">{{ currency.format(data.bonus) }}</p>
+                                <p
+                                    v-for="(adjustment, index) in data.adjustments.filter((item) => item.type === 'bonus')"
+                                    :key="`bonus-${index}-${adjustment.name}`"
+                                    class="mt-1 text-[11px] text-emerald-600 dark:text-emerald-300"
+                                >
+                                    {{ adjustment.name }} · {{ currency.format(adjustment.amount) }}
+                                </p>
+                            </template>
+                        </Column>
                         <Column header="Gross" style="min-width: 130px"><template #body="{ data }">{{ currency.format(data.gross_salary) }}</template></Column>
-                        <Column header="Potongan" style="min-width: 130px"><template #body="{ data }">{{ currency.format(data.total_deductions) }}</template></Column>
+                        <Column header="Potongan" style="min-width: 190px">
+                            <template #body="{ data }">
+                                <p class="font-semibold">{{ currency.format(data.total_deductions) }}</p>
+                                <p
+                                    v-for="(adjustment, index) in data.adjustments.filter((item) => item.type === 'deduction')"
+                                    :key="`deduction-${index}-${adjustment.name}`"
+                                    class="mt-1 text-[11px] text-amber-600 dark:text-amber-300"
+                                >
+                                    {{ adjustment.name }} · {{ currency.format(adjustment.amount) }}
+                                </p>
+                            </template>
+                        </Column>
                         <Column header="Net" style="min-width: 140px">
                             <template #body="{ data }"><span class="font-extrabold text-slate-950 dark:text-white">{{ currency.format(data.net_salary) }}</span></template>
                         </Column>

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\PayrollEmployeeScope;
 use Database\Factories\PayrollItemFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -49,6 +50,11 @@ class PayrollItem extends Model
             'total_deductions' => 'integer',
             'net_salary' => 'integer',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new PayrollEmployeeScope);
     }
 
     public function period(): BelongsTo

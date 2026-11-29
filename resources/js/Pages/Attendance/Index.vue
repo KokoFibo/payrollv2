@@ -11,6 +11,7 @@ import EmptyState from "@/Components/Admin/EmptyState.vue";
 import FormField from "@/Components/Admin/FormField.vue";
 import EmployeeAutocomplete from "@/Components/Admin/EmployeeAutocomplete.vue";
 import AttendancePunchCell from "@/Components/Admin/AttendancePunchCell.vue";
+import SearchFilterToolbar from "@/Components/Admin/SearchFilterToolbar.vue";
 
 const props = defineProps({
     records: { type: Object, required: true },
@@ -42,13 +43,18 @@ const guideSection = ref("reguler");
 const importDialogVisible = ref(false);
 const importSection = ref("rekap");
 const filtersExpanded = ref(false);
+const searchTimer = ref(null);
 const notesVisible = ref(false);
+const aiPrompt = ref("");
+const aiResult = ref(null);
+const aiToken = ref("");
+const aiLoading = ref(false);
+const aiError = ref("");
 let deletedPunchTimeout = null;
 const filters = reactive(normalizedFilterState(props.filters));
 const uploadProgress = computed(() => uploadForm.progress?.percentage ?? 0);
 const latestImport = computed(() => props.recentImports[0] ?? null);
 const activeFilterCount = computed(() => [
-    filters.search?.trim(),
     filters.companyId,
     filters.directorateId,
     filters.departmentId,
@@ -194,6 +200,7 @@ function filterId(value) {
 }
 
 function load() {
+    clearAiSearch();
     router.get(route("admin.attendance.index"), queryParams(), {
         preserveState: true,
         preserveScroll: true,
@@ -205,6 +212,87 @@ function load() {
             loading.value = false;
         },
     });
+}
+
+function xsrfToken() {
+    return decodeURIComponent(
+        document.cookie
+            .split("; ")
+            .find((cookie) => cookie.startsWith("XSRF-TOKEN="))
+            ?.split("=")
+            .slice(1)
+            .join("=") ?? "",
+    );
+}
+
+async function runAiSearch(page = 1, perPage = 25, reuseQuery = false) {
+    if (!reuseQuery && aiPrompt.value.trim() === "") {
+        aiError.value = "Tulis permintaan AI terlebih dahulu.";
+
+        return;
+    }
+
+    aiLoading.value = true;
+    aiError.value = "";
+
+    try {
+        const response = await fetch(route("admin.attendance.ai-search.search"), {
+            method: "POST",
+            headers: {
+                Accept: "application/json",
+                "Content-Type": "application/json",
+                "X-Requested-With": "XMLHttpRequest",
+                "X-XSRF-TOKEN": xsrfToken(),
+            },
+            body: JSON.stringify({
+                prompt: aiPrompt.value.trim(),
+                query_token: reuseQuery ? aiToken.value : null,
+                page,
+                per_page: perPage,
+            }),
+        });
+        const payload = await response.json();
+
+        if (!response.ok) {
+            aiError.value = payload.errors
+                ? Object.values(payload.errors).flat()[0]
+                : payload.message || "AI Search gagal diproses.";
+
+            return;
+        }
+
+        aiResult.value = payload;
+        aiToken.value = payload.query_token;
+    } catch {
+        aiError.value = "AI Search tidak dapat dihubungi. Periksa konfigurasi Gemini.";
+    } finally {
+        aiLoading.value = false;
+    }
+}
+
+function submitAiSearch() {
+    aiToken.value = "";
+    runAiSearch(1, 25, false);
+}
+
+function clearAiSearch() {
+    aiResult.value = null;
+    aiToken.value = "";
+    aiError.value = "";
+}
+
+function onAiPage(event) {
+    runAiSearch(event.page + 1, event.rows, true);
+}
+
+function exportAiSearch() {
+    if (!aiToken.value) {
+        return;
+    }
+
+    window.location.assign(
+        `${route("admin.attendance.ai-search.export")}?query_token=${encodeURIComponent(aiToken.value)}`,
+    );
 }
 
 function openCreate() {
@@ -384,7 +472,10 @@ function clearDeletedPunchNotice() {
     deletedPunch.value = null;
 }
 
-onBeforeUnmount(() => window.clearTimeout(deletedPunchTimeout));
+onBeforeUnmount(() => {
+    window.clearTimeout(deletedPunchTimeout);
+    window.clearTimeout(searchTimer.value);
+});
 
 function save() {
     form.transform((data) => ({
@@ -784,12 +875,13 @@ function changePerPage(value) {
     load();
 }
 
-function clearSearch() {
-    filters.search = "";
-    load();
+function onSearch() {
+    window.clearTimeout(searchTimer.value);
+    searchTimer.value = window.setTimeout(load, 300);
 }
 
 function clearFilters() {
+    window.clearTimeout(searchTimer.value);
     filters.search = "";
     filters.companyId = null;
     filters.directorateId = null;
@@ -800,10 +892,6 @@ function clearFilters() {
     filters.lateOnly = false;
     filters.reviewOnly = false;
     load();
-}
-
-function toggleFilters() {
-    filtersExpanded.value = !filtersExpanded.value;
 }
 
 function toggleNotes() {
@@ -963,69 +1051,148 @@ function statusSeverity(status) {
 
             <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
                 <template #title>
-                    <div class="flex flex-col gap-4 px-1 lg:flex-row lg:items-center lg:justify-between">
-                        <div>
-                            <h2 class="text-base font-bold text-slate-950 dark:text-white">Attendance harian</h2>
-                            <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">
-                                Pilih tanggal langsung atau gunakan tombol sebelumnya dan berikutnya.
-                            </p>
-                            <p v-if="!filtersExpanded" class="mt-1 text-xs font-medium text-slate-500 dark:text-slate-400">
-                                {{ activeFilterCount ? `${activeFilterCount} filter aktif` : "Filter disembunyikan" }}
-                            </p>
-                        </div>
-                        <div class="grid w-full grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
-                            <Button
-                                :label="filtersExpanded
-                                    ? 'Tutup filter'
-                                    : activeFilterCount
-                                        ? `Filter (${activeFilterCount})`
-                                        : 'Tampilkan filter'"
-                                :icon="filtersExpanded ? 'pi pi-chevron-up' : 'pi pi-filter'"
-                                severity="secondary"
-                                outlined
-                                class="col-span-3 w-full justify-center sm:col-span-1 sm:w-auto"
-                                @click="toggleFilters"
-                            />
-                            <Button icon="pi pi-chevron-left" aria-label="Tanggal sebelumnya" severity="secondary" outlined class="w-full sm:w-auto" @click="changeDate(-1)" />
-                            <InputText v-model="filters.date" type="date" class="h-11 w-full sm:w-44" @change="load" />
-                            <Button icon="pi pi-chevron-right" aria-label="Tanggal berikutnya" severity="secondary" outlined class="w-full sm:w-auto" @click="changeDate(1)" />
-                            <Button label="Hari ini" severity="secondary" text class="col-span-3 w-full justify-center sm:col-span-1 sm:w-auto" @click="goToToday" />
-                        </div>
+                    <div class="px-1">
+                        <h2 class="text-base font-bold text-slate-950 dark:text-white">Attendance harian</h2>
+                        <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">
+                            Cari karyawan, atur periode, atau buka filter organisasi dan status.
+                        </p>
                     </div>
                 </template>
                 <template #content>
-                    <Transition
-                        enter-active-class="transition duration-150 ease-out"
-                        enter-from-class="-translate-y-1 opacity-0"
-                        enter-to-class="translate-y-0 opacity-100"
-                        leave-active-class="transition duration-100 ease-in"
-                        leave-from-class="translate-y-0 opacity-100"
-                        leave-to-class="-translate-y-1 opacity-0"
-                    >
-                        <div v-if="filtersExpanded" class="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                            <div class="relative">
-                                <InputText v-model="filters.search" placeholder="Cari karyawan..." class="h-11 w-full pr-10" @change="load" />
-                                <Button v-if="filters.search" icon="pi pi-times" text rounded severity="secondary" class="absolute right-1 top-1/2 -translate-y-1/2" aria-label="Hapus pencarian" @click="clearSearch" />
+                    <div class="mb-4 rounded-2xl border border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-slate-900 sm:p-4">
+                        <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                            <div class="min-w-0">
+                                <p class="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-400">
+                                    Periode aktif
+                                </p>
+                                <p class="mt-1 text-sm font-semibold text-slate-800 dark:text-slate-100">
+                                    {{ longDateLabel }}
+                                </p>
                             </div>
+
+                            <div class="grid w-full grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] gap-2 sm:grid-cols-[2.75rem_minmax(0,1fr)_2.75rem_auto] lg:w-auto lg:min-w-[420px]">
+                                <Button
+                                    icon="pi pi-chevron-left"
+                                    aria-label="Tanggal sebelumnya"
+                                    severity="secondary"
+                                    outlined
+                                    class="w-full"
+                                    @click="changeDate(-1)"
+                                />
+                                <InputText
+                                    v-model="filters.date"
+                                    type="date"
+                                    class="h-11 min-w-0 w-full"
+                                    @change="load"
+                                />
+                                <Button
+                                    icon="pi pi-chevron-right"
+                                    aria-label="Tanggal berikutnya"
+                                    severity="secondary"
+                                    outlined
+                                    class="w-full"
+                                    @click="changeDate(1)"
+                                />
+                                <Button
+                                    label="Hari ini"
+                                    severity="secondary"
+                                    text
+                                    class="col-span-3 w-full justify-center sm:col-span-1 sm:w-auto"
+                                    @click="goToToday"
+                                />
+                            </div>
+                        </div>
+                    </div>
+
+                    <SearchFilterToolbar
+                        v-model="filters.search"
+                        v-model:expanded="filtersExpanded"
+                        panel-id="attendance-filter-panel"
+                        placeholder="Cari nama atau NIP karyawan"
+                        :filter-count="activeFilterCount"
+                        @search="onSearch"
+                    >
+                        <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
+                            <p class="mr-auto text-xs font-medium text-slate-500 dark:text-slate-400">
+                                Filter organisasi, shift, dan status.
+                            </p>
+                            <Button
+                                label="Reset filter"
+                                icon="pi pi-filter-slash"
+                                severity="secondary"
+                                text
+                                size="small"
+                                @click="clearFilters"
+                            />
+                        </div>
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                             <Select v-model="filters.companyId" :options="options.companies" option-label="label" option-value="value" placeholder="Semua company" filter show-clear class="h-11" @update:model-value="changeCompany" />
                             <Select v-model="filters.directorateId" :options="options.directorates" option-label="label" option-value="value" placeholder="Semua directorate" filter show-clear class="h-11" @update:model-value="changeDirectorate" />
                             <Select v-model="filters.departmentId" :options="options.departments" option-label="label" option-value="value" placeholder="Semua department" filter show-clear class="h-11" @update:model-value="changeDepartment" />
                             <Select v-model="filters.jabatanId" :options="options.jabatans" option-label="label" option-value="value" placeholder="Semua jabatan" filter show-clear class="h-11" @update:model-value="load" />
                             <Select v-model="filters.status" :options="options.statuses" option-label="label" option-value="value" placeholder="Semua status" show-clear class="h-11" @update:model-value="load" />
                             <Select v-model="filters.shift" :options="options.shifts" option-label="label" option-value="value" placeholder="Semua shift" show-clear class="h-11" @update:model-value="load" />
-                            <div class="grid grid-cols-1 gap-2 md:col-span-2 md:flex md:h-11 md:items-center xl:col-span-2">
-                                <label class="flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-medium text-slate-700 dark:border-slate-700 dark:text-slate-200 md:h-11 md:flex-1">
-                                    <Checkbox v-model="filters.lateOnly" binary @update:model-value="load" />
-                                    <span class="truncate">Terlambat saja</span>
-                                </label>
-                                <label class="flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-medium text-slate-700 dark:border-slate-700 dark:text-slate-200 md:h-11 md:flex-1">
-                                    <Checkbox v-model="filters.reviewOnly" binary @update:model-value="load" />
-                                    <span class="truncate">Review hari ini</span>
-                                </label>
-                                <Button label="Clear Filter" icon="pi pi-times" severity="secondary" outlined class="h-11 w-full justify-center md:w-auto md:shrink-0" @click="clearFilters" />
-                            </div>
                         </div>
-                    </Transition>
+                        <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <label class="flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-medium text-slate-700 dark:border-slate-700 dark:text-slate-200">
+                                <Checkbox v-model="filters.lateOnly" binary @update:model-value="load" />
+                                <span class="truncate">Terlambat saja</span>
+                            </label>
+                            <label class="flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-medium text-slate-700 dark:border-slate-700 dark:text-slate-200">
+                                <Checkbox v-model="filters.reviewOnly" binary @update:model-value="load" />
+                                <span class="truncate">Review hari ini</span>
+                            </label>
+                        </div>
+                    </SearchFilterToolbar>
+
+                    <div class="mt-5 border-t border-slate-200 pt-5 dark:border-slate-800">
+                        <div class="mb-2 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                            <div>
+                                <p class="text-sm font-bold text-slate-900 dark:text-white">AI Search Attendance</p>
+                                <p class="text-xs text-slate-500 dark:text-slate-400">
+                                    Tekan Enter atau Search. Hasil AI tampil pada tabel yang sama.
+                                </p>
+                            </div>
+                            <Button
+                                v-if="aiResult"
+                                label="Kembali ke attendance normal"
+                                icon="pi pi-times"
+                                size="small"
+                                text
+                                severity="secondary"
+                                @click="clearAiSearch"
+                            />
+                        </div>
+                        <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="submitAiSearch">
+                            <div class="relative flex-1">
+                                <i class="pi pi-sparkles absolute left-3 top-1/2 -translate-y-1/2 text-brand-500" />
+                                <InputText
+                                    v-model="aiPrompt"
+                                    placeholder="Tampilkan attendance hari ini yang punch tidak lengkap"
+                                    class="h-11 w-full pl-9"
+                                />
+                            </div>
+                            <Button
+                                type="submit"
+                                label="Search"
+                                icon="pi pi-search"
+                                class="h-11 w-full sm:w-auto"
+                                :loading="aiLoading"
+                            />
+                            <Button
+                                v-if="aiResult"
+                                label="Export Excel"
+                                icon="pi pi-file-excel"
+                                severity="success"
+                                outlined
+                                class="h-11 w-full sm:w-auto"
+                                @click="exportAiSearch"
+                            />
+                        </form>
+                        <Message v-if="aiError" severity="error" :closable="false" class="mt-3">
+                            {{ aiError }}
+                        </Message>
+                    </div>
                 </template>
             </Card>
 
@@ -1033,7 +1200,9 @@ function statusSeverity(status) {
                 <template #title>
                     <div class="flex flex-col gap-3 px-1 sm:flex-row sm:items-end sm:justify-between">
                         <div>
-                            <h2 class="text-base font-bold text-slate-950 dark:text-white">Daftar absensi</h2>
+                            <h2 class="text-base font-bold text-slate-950 dark:text-white">
+                                {{ aiResult ? "Hasil AI Search Attendance" : "Daftar absensi" }}
+                            </h2>
                             <div class="mt-1 flex flex-wrap items-center gap-2">
                                 <p class="text-sm font-semibold text-slate-700 dark:text-slate-200">
                                     {{ longDateLabel }}
@@ -1043,9 +1212,11 @@ function statusSeverity(status) {
                                     Libur{{ dateInfo.holidayName ? `: ${dateInfo.holidayName}` : "" }}
                                 </Tag>
                             </div>
-                            <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">{{ records.total.toLocaleString("id-ID") }} catatan ditemukan</p>
+                            <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">
+                                {{ (aiResult?.pagination.total ?? records.total).toLocaleString("id-ID") }} catatan ditemukan
+                            </p>
                         </div>
-                        <label class="flex w-full items-center justify-between gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 sm:w-auto sm:justify-start">
+                        <label v-if="!aiResult" class="flex w-full items-center justify-between gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 sm:w-auto sm:justify-start">
                             Baris per halaman
                             <Select
                                 v-model="filters.perPage"
@@ -1057,6 +1228,41 @@ function statusSeverity(status) {
                     </div>
                 </template>
                 <template #content>
+                    <DataTable
+                        v-if="aiResult"
+                        :value="aiResult.rows"
+                        :loading="aiLoading"
+                        data-key="row_id"
+                        paginator
+                        lazy
+                        :first="(aiResult.pagination.current_page - 1) * aiResult.pagination.per_page"
+                        :rows="aiResult.pagination.per_page"
+                        :rows-per-page-options="[15, 25, 50, 100]"
+                        :total-records="aiResult.pagination.total"
+                        scrollable
+                        scroll-height="620px"
+                        @page="onAiPage"
+                    >
+                        <template #empty>
+                            <EmptyState
+                                title="Tidak ada hasil AI"
+                                description="Ubah permintaan atau gunakan field attendance yang tersedia."
+                                icon="pi pi-search"
+                            />
+                        </template>
+                        <Column
+                            v-for="column in aiResult.columns"
+                            :key="column.key"
+                            :field="column.key"
+                            :header="column.label"
+                            style="min-width: 145px"
+                        >
+                            <template #body="{ data }">
+                                {{ data[column.key] ?? "-" }}
+                            </template>
+                        </Column>
+                    </DataTable>
+                    <template v-else>
                     <Message v-if="inlineForm.hasErrors" severity="error" :closable="false" class="mb-3">
                         {{ Object.values(inlineForm.errors)[0] }}
                     </Message>
@@ -1576,6 +1782,17 @@ function statusSeverity(status) {
                             </template>
                         </Column>
                     </DataTable>
+                    </template>
+                </template>
+            </Card>
+
+            <Card v-if="aiResult?.query" class="border border-slate-800 bg-slate-950 text-slate-100">
+                <template #title>
+                    <h2 class="px-1 font-mono text-sm font-bold text-emerald-300">Developer Query</h2>
+                </template>
+                <template #content>
+                    <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-black/40 p-4 text-xs leading-6">{{ aiResult.query.sql }}</pre>
+                    <pre class="mt-3 overflow-x-auto rounded-xl bg-black/40 p-4 text-xs text-sky-300">{{ JSON.stringify(aiResult.query.bindings, null, 2) }}</pre>
                 </template>
             </Card>
         </div>

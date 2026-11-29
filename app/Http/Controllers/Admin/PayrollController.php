@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Enums\KaryawanStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Karyawan;
+use App\Models\PayrollAdjustmentApplication;
 use App\Models\PayrollItem;
 use App\Models\PayrollPeriod;
 use App\Support\Payroll\PayrollService;
@@ -92,7 +93,17 @@ class PayrollController extends Controller
             ])
             ->orderBy('id')
             ->paginate(20)
-            ->withQueryString()
+            ->withQueryString();
+
+        $applications = PayrollAdjustmentApplication::query()
+            ->where('payroll_period_id', $payrollPeriod->id)
+            ->whereIn('karyawan_id', $items->getCollection()->pluck('karyawan_id'))
+            ->orderBy('type')
+            ->orderBy('name')
+            ->get()
+            ->groupBy('karyawan_id');
+
+        $items = $items
             ->through(fn (PayrollItem $item): array => [
                 'id' => $item->id,
                 'employee' => [
@@ -106,8 +117,17 @@ class PayrollController extends Controller
                 'allowances' => $item->allowances,
                 'bonus' => $item->bonus,
                 'gross_salary' => $item->gross_salary,
+                'other_deduction' => $item->other_deduction,
                 'total_deductions' => $item->total_deductions,
                 'net_salary' => $item->net_salary,
+                'adjustments' => $applications
+                    ->get($item->karyawan_id, collect())
+                    ->map(fn (PayrollAdjustmentApplication $application): array => [
+                        'name' => $application->name,
+                        'type' => $application->type,
+                        'amount' => $application->amount,
+                    ])
+                    ->values(),
             ]);
 
         return Inertia::render('Payroll/Show', [

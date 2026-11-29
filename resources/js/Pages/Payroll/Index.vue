@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from "vue";
-import { Head, Link, useForm, router } from "@inertiajs/vue3";
+import { Head, Link, useForm, router, usePage } from "@inertiajs/vue3";
 import { useConfirm } from "primevue/useconfirm";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
@@ -14,6 +14,7 @@ const props = defineProps({
 });
 
 const confirm = useConfirm();
+const page = usePage();
 const dialogVisible = ref(false);
 const currency = new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -36,6 +37,10 @@ const form = useForm({
 });
 
 const canCreate = computed(() => props.stats.activeEmployees > 0);
+const canMutate = computed(() => (
+    Number(page.props.auth?.user?.role) === 8
+    || !page.props.auth?.can?.mutationLocked
+));
 
 function openCreate() {
     form.clearErrors();
@@ -87,7 +92,7 @@ function statusSeverity(status) {
                 eyebrow="Payroll operations"
             >
                 <template #actions>
-                    <Button label="Buat periode" icon="pi pi-plus" severity="danger" :disabled="!canCreate" @click="openCreate" />
+                    <Button v-if="canMutate" label="Buat periode" icon="pi pi-plus" severity="danger" :disabled="!canCreate" @click="openCreate" />
                 </template>
             </PageHeader>
 
@@ -142,7 +147,7 @@ function statusSeverity(status) {
                                     <Link :href="route('admin.payroll.show', data.id)">
                                         <Button icon="pi pi-eye" text rounded severity="secondary" aria-label="Lihat payroll" />
                                     </Link>
-                                    <Button v-if="data.status === 'draft'" icon="pi pi-trash" text rounded severity="danger" aria-label="Hapus payroll" @click="removePeriod(data)" />
+                                    <Button v-if="canMutate && data.status === 'draft'" icon="pi pi-trash" text rounded severity="danger" aria-label="Hapus payroll" @click="removePeriod(data)" />
                                 </div>
                             </template>
                         </Column>

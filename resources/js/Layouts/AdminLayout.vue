@@ -18,10 +18,15 @@ const currentTitle = computed(() => {
         "admin.dashboard": "Dashboard",
         "admin.guide.index": "Panduan",
         "admin.super-admin-dashboard.index": "Super Admin",
+        "admin.senior-admin-dashboard.index": "Senior Admin",
         "admin.employees.index": "Employees",
         "admin.employees.create": "Tambah Karyawan",
         "admin.employees.edit": "Edit Karyawan",
+        "admin.employees.show": "Detail Karyawan",
+        "admin.applicants.index": "Applicants",
+        "admin.applicants.show": "Detail Applicant",
         "admin.attendance.index": "Attendance",
+        "admin.payroll-adjustments.index": "Bonus & Potongan",
         "admin.payroll.index": "Payroll",
         "admin.payroll.show": "Payroll Detail",
         "admin.reports.index": "Reports",
@@ -38,6 +43,8 @@ const user = computed(() => page.props.auth?.user ?? {});
 const initial = computed(() => (user.value.name || "U").charAt(0).toUpperCase());
 const roleName = computed(() => page.props.auth?.roleName || "Administrator");
 const companyName = computed(() => page.props.app?.companyName || "Payroll Workspace");
+const mutationLocked = computed(() => page.props.auth?.can?.mutationLocked ?? false);
+const isDeveloper = computed(() => Number(page.props.auth?.user?.role) === 8);
 
 const userMenuItems = computed(() => [
     {
@@ -207,6 +214,14 @@ watch(
             </header>
 
             <main class="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+                <Message
+                    v-if="mutationLocked && !isDeveloper"
+                    severity="error"
+                    :closable="false"
+                    class="mb-5"
+                >
+                    Global mutation lock aktif. Seluruh tambah, edit, dan hapus sedang dinonaktifkan oleh Super Admin.
+                </Message>
                 <slot />
             </main>
         </div>

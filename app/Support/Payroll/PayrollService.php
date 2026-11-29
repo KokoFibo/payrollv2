@@ -4,6 +4,7 @@ namespace App\Support\Payroll;
 
 use App\Enums\KaryawanStatus;
 use App\Models\Karyawan;
+use App\Models\PayrollAdjustmentApplication;
 use App\Models\PayrollItem;
 use App\Models\PayrollPeriod;
 use App\Models\User;
@@ -12,6 +13,10 @@ use Illuminate\Validation\ValidationException;
 
 class PayrollService
 {
+    public function __construct(
+        private readonly PayrollAdjustmentService $adjustments,
+    ) {}
+
     /**
      * @param  array{name: string, start_date: string, end_date: string, pay_date: string, notes?: string|null}  $data
      */
@@ -97,16 +102,48 @@ class PayrollService
                 &$totalDeductions,
                 &$totalNet,
             ): void {
+                $employeeIds = $employees->pluck('id')->all();
+                $adjustmentsByEmployee = $this->adjustments
+                    ->eligibleForPeriod($employeeIds, $period);
+                $applications = [];
                 $items = $employees->map(function (Karyawan $karyawan) use (
                     $period,
+                    $adjustmentsByEmployee,
                     &$totalGross,
                     &$totalDeductions,
                     &$totalNet,
+                    &$applications,
                 ): array {
-                    $item = $this->calculateItem($karyawan);
+                    $employeeAdjustments = $adjustmentsByEmployee->get($karyawan->id, collect());
+                    $scheduledBonus = $employeeAdjustments
+                        ->where('type', 'bonus')
+                        ->sum('amount');
+                    $scheduledDeduction = $employeeAdjustments
+                        ->where('type', 'deduction')
+                        ->sum('amount');
+                    $item = $this->calculateItem(
+                        $karyawan,
+                        (int) $scheduledBonus,
+                        (int) $scheduledDeduction,
+                    );
                     $totalGross += $item['gross_salary'];
                     $totalDeductions += $item['total_deductions'];
                     $totalNet += $item['net_salary'];
+
+                    foreach ($employeeAdjustments as $adjustment) {
+                        $applications[] = [
+                            'payroll_adjustment_id' => $adjustment->id,
+                            'payroll_period_id' => $period->id,
+                            'karyawan_id' => $karyawan->id,
+                            'period_month' => $this->adjustments->periodMonth($period),
+                            'type' => $adjustment->type,
+                            'name' => $adjustment->name,
+                            'amount' => $adjustment->amount,
+                            'applied_at' => now(),
+                            'created_at' => now(),
+                            'updated_at' => now(),
+                        ];
+                    }
 
                     return [
                         'payroll_period_id' => $period->id,
@@ -118,6 +155,10 @@ class PayrollService
                 });
 
                 PayrollItem::query()->insert($items->all());
+
+                if ($applications !== []) {
+                    PayrollAdjustmentApplication::query()->insert($applications);
+                }
             });
 
         $period->update([
@@ -145,8 +186,11 @@ class PayrollService
      *     net_salary: int
      * }
      */
-    private function calculateItem(Karyawan $karyawan): array
-    {
+    private function calculateItem(
+        Karyawan $karyawan,
+        int $scheduledBonus = 0,
+        int $scheduledDeduction = 0,
+    ): array {
         $baseSalary = (int) ($karyawan->gaji_pokok ?? 0);
         $fixedSalary = (int) ($karyawan->gaji_tetap ?? 0);
         $overtimeSalary = (int) ($karyawan->gaji_overtime ?? 0);
@@ -159,13 +203,13 @@ class PayrollService
             + ($karyawan->tunjangan_lama_kerja ?? 0)
             + ($karyawan->tunjangan_housing ?? 0)
         );
-        $bonus = (int) ($karyawan->bonus ?? 0);
+        $bonus = (int) ($karyawan->bonus ?? 0) + $scheduledBonus;
         $grossSalary = $baseSalary + $fixedSalary + $overtimeSalary + $nightShiftSalary + $allowances + $bonus;
         $bpjsDeduction = (int) ($karyawan->gaji_bpjs ?? 0);
         $waterFee = (int) ($karyawan->iuran_air ?? 0);
         $lockerFee = (int) ($karyawan->iuran_locker ?? 0);
         $penalty = (int) ($karyawan->denda ?? 0);
-        $otherDeduction = 0;
+        $otherDeduction = $scheduledDeduction;
         $totalDeductions = $bpjsDeduction + $waterFee + $lockerFee + $penalty + $otherDeduction;
 
         return [
@@ -184,5 +228,28 @@ class PayrollService
             'total_deductions' => $totalDeductions,
             'net_salary' => max(0, $grossSalary - $totalDeductions),
         ];
+    }
+
+    public function refreshDraftPeriods(): int
+    {
+        $periods = PayrollPeriod::query()
+            ->where('status', 'draft')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($periods as $period) {
+            DB::transaction(function () use ($period): void {
+                PayrollAdjustmentApplication::query()
+                    ->where('payroll_period_id', $period->id)
+                    ->delete();
+                PayrollItem::query()
+                    ->where('payroll_period_id', $period->id)
+                    ->delete();
+
+                $this->generateItems($period);
+            });
+        }
+
+        return $periods->count();
     }
 }

@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
             RoleSeeder::class,
             SettingsSeeder::class,
             AdminVisibilitySettingSeeder::class,
+            PayrollVariableSeeder::class,
             UserSeeder::class,
         ]);
     }

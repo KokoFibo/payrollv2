@@ -203,7 +203,7 @@ test('developer settings exposes the attendance tolerance', function () {
             ->where('attendanceToleranceMinutes', 4));
 });
 
-test('admin cannot export employees but senior admin can', function (int $role, int $status) {
+test('admin roles can export employees', function (int $role, int $status) {
     $user = User::factory()->create(['role' => $role]);
     Karyawan::factory()->create(['nama' => 'Export Employee']);
 
@@ -211,7 +211,28 @@ test('admin cannot export employees but senior admin can', function (int $role, 
 
     $response->assertStatus($status);
 })->with([
-    'admin' => [5, 403],
+    'admin' => [5, 200],
     'senior admin' => [6, 200],
     'developer' => [8, 200],
 ]);
+
+test('admin employee export masks salary above the configured limit', function () {
+    AdminVisibilitySetting::factory()->create(['admin_salary_limit' => 4_500_000]);
+    $admin = User::factory()->create(['role' => 5]);
+    Karyawan::factory()->create([
+        'nama' => 'Masked Export Salary',
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'gaji_pokok' => 7_000_000,
+    ]);
+    $response = $this->actingAs($admin)->get(route('admin.employees.export', [
+        'search' => 'Masked Export Salary',
+    ]));
+    $response->assertOk()->assertDownload();
+    $archive = new ZipArchive;
+    $archive->open($response->baseResponse->getFile()->getPathname());
+    $sheet = $archive->getFromName('xl/worksheets/sheet1.xml');
+    $archive->close();
+
+    expect($sheet)->toContain('Disembunyikan')
+        ->not->toContain('7000000');
+});

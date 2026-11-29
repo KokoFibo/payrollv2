@@ -19,6 +19,9 @@ class PayrollAuditService
         'employee_updated' => 'Data gaji karyawan diubah',
         'employee_deleted' => 'Karyawan dihapus',
         'employee_migrated' => 'Data karyawan dimigrasikan',
+        'applicant_status_updated' => 'Status applicant diubah',
+        'applicant_accepted' => 'Applicant diterima menjadi karyawan',
+        'applicant_deleted' => 'Applicant dihapus',
         'attendance_created' => 'Attendance dibuat',
         'attendance_updated' => 'Attendance diubah',
         'attendance_deleted' => 'Attendance dihapus',
@@ -29,6 +32,16 @@ class PayrollAuditService
         'payroll_item_created' => 'Item payroll dibuat',
         'payroll_item_updated' => 'Item payroll diubah',
         'payroll_item_deleted' => 'Item payroll dihapus',
+        'payroll_adjustment_created' => 'Variable bonus/potongan dibuat',
+        'payroll_adjustment_updated' => 'Variable bonus/potongan diubah',
+        'payroll_adjustment_deleted' => 'Variable bonus/potongan dihapus',
+        'payroll_adjustment_imported' => 'Import bonus/potongan dari source database',
+        'payroll_variable_created' => 'Nama bonus/potongan dibuat',
+        'payroll_variable_updated' => 'Nama bonus/potongan diubah',
+        'payroll_variable_deleted' => 'Nama bonus/potongan dihapus',
+        'employee_file_created' => 'Dokumen karyawan ditambahkan',
+        'employee_file_updated' => 'Dokumen karyawan diganti',
+        'employee_file_deleted' => 'Dokumen karyawan dihapus',
         'payroll_setting_created' => 'Konfigurasi payroll dibuat',
         'payroll_setting_updated' => 'Konfigurasi payroll diubah',
         'payroll_setting_deleted' => 'Konfigurasi payroll dihapus',
@@ -126,6 +139,31 @@ class PayrollAuditService
         'other_deduction' => 'Potongan lain',
         'total_deductions' => 'Total potongan',
         'net_salary' => 'Net salary',
+    ];
+
+    public const PAYROLL_ADJUSTMENT_FIELDS = [
+        'karyawan_id' => 'Karyawan',
+        'type' => 'Jenis',
+        'name' => 'Nama variable',
+        'amount' => 'Nominal',
+        'schedule_type' => 'Jadwal',
+        'start_date' => 'Tanggal mulai',
+        'end_date' => 'Tanggal akhir',
+        'is_active' => 'Status aktif',
+        'notes' => 'Catatan',
+    ];
+
+    public const PAYROLL_VARIABLE_FIELDS = [
+        'type' => 'Jenis',
+        'name' => 'Nama',
+    ];
+
+    public const EMPLOYEE_FILE_FIELDS = [
+        'type' => 'Jenis dokumen',
+        'original_name' => 'Nama file',
+        'mime_type' => 'MIME type',
+        'file_size' => 'Ukuran file',
+        'source' => 'Sumber',
     ];
 
     public const VISIBILITY_FIELDS = [

@@ -4,10 +4,12 @@ import { Head, Link, useForm } from "@inertiajs/vue3";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 import FormField from "@/Components/Admin/FormField.vue";
+import EmployeeFileGallery from "@/Components/Admin/EmployeeFileGallery.vue";
 
 const props = defineProps({
     employee: { type: Object, default: null },
     salaryRestricted: { type: Boolean, default: false },
+    files: { type: Array, default: () => [] },
     options: { type: Object, required: true },
 });
 
@@ -121,6 +123,36 @@ const deductionFields = [
 ];
 
 function submit() {
+    const requiredFields = [
+        ["company_id", "Company wajib dipilih."],
+        ["directorate_id", "Directorate wajib dipilih."],
+        ["department_id", "Department wajib dipilih."],
+        ["jabatan_id", "Jabatan wajib dipilih."],
+        ["metode_penggajian", "Metode penggajian wajib dipilih."],
+        ...(canEditPayrollField("gaji_pokok")
+            ? [["gaji_pokok", "Gaji pokok wajib diisi."]]
+            : []),
+        ["gaji_overtime", "Gaji overtime wajib diisi."],
+    ];
+
+    form.clearErrors(requiredFields.map(([field]) => field));
+    const missingFields = requiredFields.filter(([field]) => (
+        form[field] === null || form[field] === ""
+    ));
+
+    if (missingFields.length) {
+        for (const [field, message] of missingFields) {
+            form.setError(field, message);
+        }
+
+        const placementMissing = missingFields.some(([field]) => (
+            ["company_id", "directorate_id", "department_id", "jabatan_id"].includes(field)
+        ));
+        section.value = placementMissing ? "kepegawaian" : "payroll";
+
+        return;
+    }
+
     if (editing.value) {
         form.put(route("admin.employees.update", props.employee.uuid));
 
@@ -493,6 +525,15 @@ function canEditPayrollField(field) {
                     </template>
                 </Card>
             </section>
+
+            <EmployeeFileGallery
+                v-if="editing"
+                :employee="employee"
+                :files="files"
+                :documents="options.documents"
+                :upload-max-mb="options.documentUploadMaxMb"
+                editable
+            />
 
             <div class="sticky bottom-4 z-10 flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white/95 p-3 shadow-xl shadow-slate-950/5 backdrop-blur sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-900/95">
                 <p class="px-2 text-xs text-slate-500 dark:text-slate-400">

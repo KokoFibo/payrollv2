@@ -29,11 +29,21 @@ class KaryawanPolicy
 
     public function delete(User $user, Karyawan $karyawan): bool
     {
-        return $this->isAdminOrHigher($user);
+        return $this->isSeniorAdminOrHigher($user);
+    }
+
+    public function manageFiles(User $user, Karyawan $karyawan): bool
+    {
+        return $this->isSeniorAdminOrHigher($user);
     }
 
     private function isAdminOrHigher(User $user): bool
     {
         return $user->role !== null && $user->role >= 5;
+    }
+
+    private function isSeniorAdminOrHigher(User $user): bool
+    {
+        return $user->role !== null && $user->role >= 6;
     }
 }
