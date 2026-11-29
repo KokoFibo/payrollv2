@@ -150,10 +150,10 @@ test('super admin dashboard renders payroll audit logs', function () {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('SuperAdmin/Dashboard')
-            ->has('payrollAuditLogs.data', 1)
-            ->where('payrollAuditLogs.data.0.event_label', 'Konfigurasi payroll diubah')
-            ->where('payrollAuditLogs.data.0.actor_name', $superAdmin->name)
-            ->where('payrollAuditLogs.data.0.changes.0.field', 'value'));
+            ->has('auditLogs.data', 1)
+            ->where('auditLogs.data.0.event_label', 'Konfigurasi payroll diubah')
+            ->where('auditLogs.data.0.actor_name', $superAdmin->name)
+            ->where('auditLogs.data.0.changes.0.field', 'value'));
 });
 
 test('administrators cannot access payroll audit logs on the super admin page', function () {

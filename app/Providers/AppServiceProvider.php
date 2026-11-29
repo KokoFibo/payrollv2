@@ -4,9 +4,12 @@ namespace App\Providers;
 
 use App\Models\AdminVisibilitySetting;
 use App\Models\AttendanceRecord;
+use App\Models\EmployeeFile;
 use App\Models\Karyawan;
+use App\Models\PayrollAdjustment;
 use App\Models\PayrollItem;
 use App\Models\PayrollPeriod;
+use App\Models\PayrollVariable;
 use App\Models\Setting;
 use App\Models\User;
 use App\Observers\PayrollAuditObserver;
@@ -14,6 +17,8 @@ use App\Support\Attendance\AttendanceScheduleResolver;
 use App\Support\Attendance\CalendarOverrideResolver;
 use App\Support\Attendance\NationalHolidayResolver;
 use App\Support\Attendance\SpecialWorkScheduleResolver;
+use App\Support\Payroll\RelocateEmployeeFiles;
+use App\Support\PayrollCompanyContext;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Vite;
@@ -26,6 +31,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->scoped(PayrollCompanyContext::class, fn (): PayrollCompanyContext => new PayrollCompanyContext);
+
         $this->app->bind(
             AttendanceScheduleResolver::class,
             fn (Application $app): AttendanceScheduleResolver => new AttendanceScheduleResolver(
@@ -41,12 +48,19 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        if ($this->app->runningInConsole()) {
+            $this->commands([RelocateEmployeeFiles::class]);
+        }
+
         Vite::prefetch(concurrency: 3);
 
         Karyawan::observe(PayrollAuditObserver::class);
         AttendanceRecord::observe(PayrollAuditObserver::class);
         PayrollPeriod::observe(PayrollAuditObserver::class);
         PayrollItem::observe(PayrollAuditObserver::class);
+        PayrollAdjustment::observe(PayrollAuditObserver::class);
+        PayrollVariable::observe(PayrollAuditObserver::class);
+        EmployeeFile::observe(PayrollAuditObserver::class);
         Setting::observe(PayrollAuditObserver::class);
         AdminVisibilitySetting::observe(PayrollAuditObserver::class);
 
@@ -58,6 +72,11 @@ class AppServiceProvider extends ServiceProvider
         Gate::define(
             'access-super-admin-dashboard',
             fn (User $user): bool => in_array((int) $user->role, [7, 8], true),
+        );
+
+        Gate::define(
+            'access-senior-admin-dashboard',
+            fn (User $user): bool => in_array((int) $user->role, [6, 8], true),
         );
 
         Gate::define(
@@ -76,8 +95,13 @@ class AppServiceProvider extends ServiceProvider
         );
 
         Gate::define(
+            'delete-applicants',
+            fn (User $user): bool => in_array((int) $user->role, [7, 8], true),
+        );
+
+        Gate::define(
             'export-employees',
-            fn (User $user): bool => (int) $user->role >= 6,
+            fn (User $user): bool => (int) $user->role >= 5,
         );
 
         Gate::define(

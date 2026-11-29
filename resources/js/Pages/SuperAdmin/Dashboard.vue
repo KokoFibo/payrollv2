@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from "vue";
-import { Head } from "@inertiajs/vue3";
+import { Head, useForm } from "@inertiajs/vue3";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 import PayrollAuditPanel from "@/Components/Admin/SuperAdmin/PayrollAuditPanel.vue";
@@ -9,12 +9,15 @@ const props = defineProps({
     readiness: { type: Object, required: true },
     roleName: { type: String, required: true },
     today: { type: String, required: true },
-    payrollAuditLogs: { type: Object, required: true },
-    payrollAuditFilters: { type: Object, required: true },
-    payrollAuditEventOptions: { type: Array, required: true },
+    auditLogs: { type: Object, required: true },
+    auditFilters: { type: Object, required: true },
+    auditEventOptions: { type: Array, required: true },
+    auditCategoryOptions: { type: Array, required: true },
+    mutationLocked: { type: Boolean, required: true },
 });
 
 const exporting = ref(null);
+const lockForm = useForm({ locked: props.mutationLocked });
 
 const issueCount = computed(
     () => props.readiness.missingDirectorate + props.readiness.missingDepartment + props.readiness.missingSalary,
@@ -52,6 +55,13 @@ function download(type) {
         exporting.value = null;
     }, 1200);
 }
+
+function saveLock() {
+    lockForm.put(route("admin.super-admin-dashboard.mutation-lock.update"), {
+        preserveScroll: true,
+    });
+}
+
 </script>
 
 <template>
@@ -74,6 +84,34 @@ function download(type) {
                     </Tag>
                 </template>
             </PageHeader>
+
+            <Card
+                class="border"
+                :class="lockForm.locked
+                    ? 'border-rose-300 bg-rose-50/60 dark:border-rose-500/30 dark:bg-rose-500/5'
+                    : 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-500/20 dark:bg-emerald-500/5'"
+            >
+                <template #content>
+                    <div class="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+                        <div class="flex items-start gap-4">
+                            <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl" :class="lockForm.locked ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'">
+                                <i :class="lockForm.locked ? 'pi pi-lock' : 'pi pi-lock-open'" class="text-xl" />
+                            </span>
+                            <div>
+                                <h2 class="text-lg font-bold text-slate-950 dark:text-white">Global mutation lock</h2>
+                                <p class="mt-1 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">
+                                    Saat aktif, seluruh role selain Developer tidak dapat menambah, mengedit, atau menghapus data apa pun.
+                                </p>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-3">
+                            <ToggleSwitch v-model="lockForm.locked" />
+                            <Tag :severity="lockForm.locked ? 'danger' : 'success'">{{ lockForm.locked ? "LOCKED" : "UNLOCKED" }}</Tag>
+                            <Button label="Simpan lock" icon="pi pi-shield" severity="danger" :loading="lockForm.processing" @click="saveLock" />
+                        </div>
+                    </div>
+                </template>
+            </Card>
 
             <div class="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
                 <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
@@ -216,9 +254,11 @@ function download(type) {
             </Card>
 
             <PayrollAuditPanel
-                :logs="payrollAuditLogs"
-                :filters="payrollAuditFilters"
-                :event-options="payrollAuditEventOptions"
+                :logs="auditLogs"
+                :filters="auditFilters"
+                :event-options="auditEventOptions"
+                :category-options="auditCategoryOptions"
+                page-route="admin.super-admin-dashboard.index"
             />
         </div>
     </AdminLayout>

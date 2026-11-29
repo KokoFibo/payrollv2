@@ -66,6 +66,26 @@ return [
             ]) : [],
         ],
 
+        'applicant' => [
+            'driver' => 'mysql',
+            'url' => env('APPLICANT_DB_URL'),
+            'host' => env('APPLICANT_DB_HOST', env('DB_HOST', '127.0.0.1')),
+            'port' => env('APPLICANT_DB_PORT', env('DB_PORT', '3306')),
+            'database' => env('APPLICANT_DB_DATABASE', 'applicant'),
+            'username' => env('APPLICANT_DB_USERNAME', env('DB_USERNAME', 'root')),
+            'password' => env('APPLICANT_DB_PASSWORD', env('DB_PASSWORD', '')),
+            'unix_socket' => env('APPLICANT_DB_SOCKET', ''),
+            'charset' => env('APPLICANT_DB_CHARSET', 'utf8mb4'),
+            'collation' => env('APPLICANT_DB_COLLATION', 'utf8mb4_unicode_ci'),
+            'prefix' => env('APPLICANT_DB_PREFIX', ''),
+            'prefix_indexes' => true,
+            'strict' => true,
+            'engine' => null,
+            'options' => extension_loaded('pdo_mysql') ? array_filter([
+                (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('APPLICANT_MYSQL_ATTR_SSL_CA'),
+            ]) : [],
+        ],
+
         'mariadb' => [
             'driver' => 'mariadb',
             'url' => env('DB_URL'),

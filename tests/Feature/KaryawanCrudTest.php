@@ -15,6 +15,25 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
+test('employee detail exposes education fields', function () {
+    $admin = User::factory()->create(['role' => 6]);
+    $employee = Karyawan::factory()->create([
+        'pendidikan' => 'S1',
+        'jurusan' => 'Akuntansi',
+        'nama_kampus' => 'Universitas Indonesia',
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.employees.show', $employee))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Employees/Show')
+            ->where('employee.pendidikan', 'S1')
+            ->where('employee.jurusan', 'Akuntansi')
+            ->where('employee.nama_kampus', 'Universitas Indonesia'));
+});
+
 function validEmployeePayload(array $overrides = []): array
 {
     return array_merge([
@@ -99,6 +118,24 @@ test('renders the employee table for an admin', function () {
             ->where('filters.status', 'active'));
 });
 
+test('employee list flags incomplete records and exposes their nip', function () {
+    $admin = User::factory()->create(['role' => 6]);
+    $employee = Karyawan::factory()->create([
+        'nip' => 987654,
+        'nama' => 'Incomplete Employee',
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'department_id' => null,
+    ]);
+
+    $this->actingAs($admin)
+        ->get('/admin/employees')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('karyawans.data.0.is_incomplete', true)
+            ->where('incompleteEmployees.0.nip', $employee->nip)
+            ->where('incompleteEmployees.0.uuid', $employee->uuid));
+});
+
 test('employee pages reject users below admin', function () {
     $user = User::factory()->create(['role' => 4]);
 
@@ -130,6 +167,22 @@ test('employee routes resolve by public uuid instead of primary id', function ()
             ->where('options.payrollMethods.0.label', 'Hourly')
             ->where('options.payrollMethods.1.value', PayrollMethod::Monthly->value)
             ->where('options.payrollMethods.1.label', 'Monthly'));
+});
+
+test('employee creation requires payroll method base salary and overtime', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $payload = validEmployeePayload();
+    unset($payload['metode_penggajian'], $payload['gaji_pokok'], $payload['gaji_overtime']);
+
+    $this->actingAs($admin)
+        ->post('/admin/employees', $payload)
+        ->assertSessionHasErrors([
+            'metode_penggajian',
+            'gaji_pokok',
+            'gaji_overtime',
+        ]);
+
+    expect(Karyawan::withoutGlobalScopes()->count())->toBe(0);
 });
 
 test('an admin can create and update an employee', function () {

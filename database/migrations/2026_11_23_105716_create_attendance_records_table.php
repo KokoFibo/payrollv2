@@ -18,6 +18,7 @@ return new class extends Migration
             $table->string('shift', 16)->nullable();
             $table->string('schedule_profile', 32)->nullable();
             $table->boolean('is_holiday_pay')->default(false);
+            $table->decimal('night_shift_allowance', 6, 1)->default(0);
             $table->time('check_in')->nullable();
             $table->time('check_out')->nullable();
             $table->unsignedTinyInteger('check_out_day_offset')->default(0);

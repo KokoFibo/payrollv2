@@ -7,6 +7,8 @@ const props = defineProps({
     logs: { type: Object, required: true },
     filters: { type: Object, required: true },
     eventOptions: { type: Array, required: true },
+    categoryOptions: { type: Array, required: true },
+    pageRoute: { type: String, required: true },
 });
 
 const filters = reactive({ ...props.filters });
@@ -20,12 +22,13 @@ const currency = new Intl.NumberFormat("id-ID", {
 });
 
 function load(page = 1) {
-    router.get(route("admin.super-admin-dashboard.index"), {
+    router.get(route(props.pageRoute), {
         audit_search: filters.search,
         audit_event: filters.event || "",
+        audit_category: filters.category,
         audit_from: filters.from,
         audit_to: filters.to,
-        page,
+        audit_page: page,
     }, {
         preserveState: true,
         preserveScroll: true,
@@ -84,15 +87,25 @@ function eventSeverity(eventType) {
         <template #title>
             <div class="flex flex-col gap-3 px-1 xl:flex-row xl:items-center xl:justify-between">
                 <div>
-                    <h2 class="text-base font-bold text-slate-950 dark:text-white">Audit perubahan gaji dan payroll</h2>
+                    <h2 class="text-base font-bold text-slate-950 dark:text-white">Audit perubahan</h2>
                     <p class="mt-1 max-w-3xl text-xs font-normal leading-5 text-slate-500 dark:text-slate-400">
-                        Jejak permanen perubahan data gaji, attendance, periode payroll, dan konfigurasi yang memengaruhi perhitungan payroll.
+                        Jejak permanen perubahan gaji, payroll, bonus, potongan, dan dokumen.
                     </p>
                 </div>
                 <Tag severity="secondary">{{ logs.total.toLocaleString("id-ID") }} catatan</Tag>
             </div>
         </template>
         <template #content>
+            <SelectButton
+                v-model="filters.category"
+                :options="categoryOptions"
+                option-label="label"
+                option-value="value"
+                :allow-empty="false"
+                class="mb-4"
+                @change="load(1)"
+            />
+
             <form class="grid gap-3 md:grid-cols-2 xl:grid-cols-5" @submit.prevent="load(1)">
                 <InputText v-model="filters.search" placeholder="Cari aktor, NIP, atau nama..." class="h-11 xl:col-span-2" />
                 <Select
@@ -105,8 +118,8 @@ function eventSeverity(eventType) {
                     filter
                     class="h-11"
                 />
-                <InputText v-model="filters.from" type="date" class="h-11" />
-                <InputText v-model="filters.to" type="date" class="h-11" />
+                <InputText v-model="filters.from" type="datetime-local" class="h-11" />
+                <InputText v-model="filters.to" type="datetime-local" class="h-11" />
                 <div class="flex gap-2 xl:col-span-5 xl:justify-end">
                     <Button label="Terapkan filter" icon="pi pi-search" type="submit" size="small" />
                 </div>

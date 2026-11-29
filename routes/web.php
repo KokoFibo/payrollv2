@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Admin\AiSearchController;
+use App\Http\Controllers\Admin\ApplicantController;
 use App\Http\Controllers\Admin\AttendanceBulkCorrectionController;
 use App\Http\Controllers\Admin\AttendanceCleanupController;
 use App\Http\Controllers\Admin\AttendanceController;
@@ -13,8 +15,12 @@ use App\Http\Controllers\Admin\EmployeeController;
 use App\Http\Controllers\Admin\GuideController;
 use App\Http\Controllers\Admin\MasterDataController;
 use App\Http\Controllers\Admin\NationalHolidayController;
+use App\Http\Controllers\Admin\PayrollAdjustmentController;
+use App\Http\Controllers\Admin\PayrollAdjustmentImportController;
 use App\Http\Controllers\Admin\PayrollController;
+use App\Http\Controllers\Admin\PayrollVariableController;
 use App\Http\Controllers\Admin\ReportController;
+use App\Http\Controllers\Admin\SeniorAdminDashboardController;
 use App\Http\Controllers\Admin\ServerHealthController;
 use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\Admin\SpecialWorkScheduleBulkController;
@@ -37,7 +43,7 @@ Route::middleware('auth')->group(function () {
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 
-Route::middleware(['auth', 'verified', 'password.changed'])->prefix('admin')->name('admin.')->group(function () {
+Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/', DashboardController::class)->name('dashboard');
     Route::get('/panduan', GuideController::class)->name('guide.index');
 
@@ -49,15 +55,59 @@ Route::middleware(['auth', 'verified', 'password.changed'])->prefix('admin')->na
         ->middleware('can:export-employees-khusus')
         ->name('employees.export-khusus');
     Route::get('/employees/create', [EmployeeController::class, 'create'])->name('employees.create');
+    Route::post('/employees/ai-search', [AiSearchController::class, 'searchEmployee'])
+        ->name('employees.ai-search.search');
+    Route::get('/employees/ai-search/export', [AiSearchController::class, 'exportEmployee'])
+        ->name('employees.ai-search.export');
     Route::post('/employees', [EmployeeController::class, 'store'])->name('employees.store');
+    Route::get('/employees/options', [EmployeeController::class, 'searchOptions'])->name('employees.options');
+    Route::get('/employees/{karyawan}', [EmployeeController::class, 'show'])
+        ->whereUuid('karyawan')
+        ->name('employees.show');
     Route::get('/employees/{karyawan}/edit', [EmployeeController::class, 'edit'])->name('employees.edit');
     Route::put('/employees/{karyawan}', [EmployeeController::class, 'update'])->name('employees.update');
+    Route::post('/employees/{karyawan}/files', [EmployeeController::class, 'storeFile'])->name('employees.files.store');
+    Route::put('/employees/{karyawan}/files/{fileId}', [EmployeeController::class, 'updateFile'])
+        ->whereNumber('fileId')
+        ->name('employees.files.update');
+    Route::delete('/employees/{karyawan}/files/{fileId}', [EmployeeController::class, 'destroyFile'])
+        ->whereNumber('fileId')
+        ->name('employees.files.destroy');
     Route::delete('/employees/{karyawan}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
 
-    Route::get('/employees/options', [EmployeeController::class, 'searchOptions'])->name('employees.options');
+    Route::prefix('payroll-adjustments')->name('payroll-adjustments.')->group(function (): void {
+        Route::get('/', [PayrollAdjustmentController::class, 'index'])->name('index');
+        Route::post('/', [PayrollAdjustmentController::class, 'store'])->name('store');
+        Route::put('/{payrollAdjustment}', [PayrollAdjustmentController::class, 'update'])->name('update');
+        Route::patch('/{payrollAdjustment}/toggle', [PayrollAdjustmentController::class, 'toggle'])->name('toggle');
+        Route::delete('/{payrollAdjustment}', [PayrollAdjustmentController::class, 'destroy'])->name('destroy');
+    });
+
+    Route::prefix('payroll-variables')->name('payroll-variables.')->group(function (): void {
+        Route::post('/', [PayrollVariableController::class, 'store'])->name('store');
+        Route::put('/{payrollVariable}', [PayrollVariableController::class, 'update'])->name('update');
+        Route::delete('/{payrollVariable}', [PayrollVariableController::class, 'destroy'])->name('destroy');
+    });
+
+    Route::prefix('applicants')->name('applicants.')->group(function (): void {
+        Route::get('/', [ApplicantController::class, 'index'])->name('index');
+        Route::get('/{applicant}', [ApplicantController::class, 'show'])
+            ->whereNumber('applicant')
+            ->name('show');
+        Route::patch('/{applicant}/status', [ApplicantController::class, 'updateStatus'])
+            ->whereNumber('applicant')
+            ->name('status.update');
+        Route::delete('/{applicant}', [ApplicantController::class, 'destroy'])
+            ->whereNumber('applicant')
+            ->name('destroy');
+    });
 
     Route::prefix('attendance')->name('attendance.')->group(function () {
         Route::get('/', [AttendanceController::class, 'index'])->name('index');
+        Route::post('/ai-search', [AiSearchController::class, 'searchAttendance'])
+            ->name('ai-search.search');
+        Route::get('/ai-search/export', [AiSearchController::class, 'exportAttendance'])
+            ->name('ai-search.export');
         Route::get('/anomalies', [AttendanceController::class, 'scanAnomalies'])->name('anomalies');
         Route::get('/schedule-guide', [AttendanceScheduleGuideController::class, 'download'])
             ->name('schedule-guide.download');
@@ -108,6 +158,12 @@ Route::middleware(['auth', 'verified', 'password.changed'])->prefix('admin')->na
     Route::get('/super-admin-dashboard/export/directorate', [SuperAdminDashboardController::class, 'exportDirectorate'])
         ->middleware('can:access-super-admin-dashboard')
         ->name('super-admin-dashboard.export-directorate');
+    Route::put('/super-admin-dashboard/mutation-lock', [SuperAdminDashboardController::class, 'updateMutationLock'])
+        ->middleware('can:access-super-admin-dashboard')
+        ->name('super-admin-dashboard.mutation-lock.update');
+    Route::get('/senior-admin-dashboard', [SeniorAdminDashboardController::class, 'index'])
+        ->middleware('can:access-senior-admin-dashboard')
+        ->name('senior-admin-dashboard.index');
 
     Route::middleware('can:access-developer-settings')->group(function () {
         Route::get('/developer-settings', [DeveloperSettingsController::class, 'index'])
@@ -118,6 +174,14 @@ Route::middleware(['auth', 'verified', 'password.changed'])->prefix('admin')->na
             ->name('developer-settings.copy');
         Route::post('/developer-settings/copy-master-data', [DeveloperSettingsController::class, 'copyMasterData'])
             ->name('developer-settings.copy-master-data');
+        Route::post('/developer-settings/copy-legacy-bucket/batch', [DeveloperSettingsController::class, 'copyLegacyBucketBatch'])
+            ->name('developer-settings.copy-legacy-bucket.batch');
+        Route::get('/developer-settings/bucket-usage', [DeveloperSettingsController::class, 'bucketUsage'])
+            ->name('developer-settings.bucket-usage');
+        Route::get('/developer-settings/payroll-adjustments/preview', [PayrollAdjustmentImportController::class, 'preview'])
+            ->name('developer-settings.payroll-adjustments.preview');
+        Route::post('/developer-settings/payroll-adjustments/import', [PayrollAdjustmentImportController::class, 'store'])
+            ->name('developer-settings.payroll-adjustments.import');
         Route::delete('/developer-settings/attendance-cleanup', [AttendanceCleanupController::class, 'destroy'])
             ->name('developer-settings.attendance-cleanup.destroy');
         Route::get('/developer-settings/attendance-bulk', [AttendanceBulkCorrectionController::class, 'preview'])

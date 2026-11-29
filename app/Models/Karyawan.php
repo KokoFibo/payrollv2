@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\KaryawanStatus;
 use App\Enums\OutsourceType;
 use App\Enums\PayrollMethod;
+use App\Support\PayrollCompanyScope;
 use Database\Factories\KaryawanFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -15,6 +16,7 @@ use Illuminate\Support\Str;
 
 #[Fillable([
     'nip',
+    'source_applicant_id',
     'nama',
     'email',
     'hp',
@@ -132,6 +134,8 @@ class Karyawan extends Model
 
     protected static function booted(): void
     {
+        static::addGlobalScope(new PayrollCompanyScope);
+
         static::saving(function (Karyawan $karyawan): void {
             if ($karyawan->uuid === null) {
                 $karyawan->uuid = (string) Str::uuid();
@@ -184,6 +188,16 @@ class Karyawan extends Model
     public function payrollItems(): HasMany
     {
         return $this->hasMany(PayrollItem::class);
+    }
+
+    public function payrollAdjustments(): HasMany
+    {
+        return $this->hasMany(PayrollAdjustment::class);
+    }
+
+    public function files(): HasMany
+    {
+        return $this->hasMany(EmployeeFile::class);
     }
 
     public function lamaBekerja(): string

@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\Setting;
+use App\Support\Payroll\MutationLock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Inertia\Middleware;
@@ -45,12 +46,15 @@ class HandleInertiaRequests extends Middleware
                 'roleName' => $request->user()?->assignedRole?->name,
                 'can' => [
                     'superAdmin' => $request->user()?->can('access-super-admin-dashboard') ?? false,
+                    'seniorAdmin' => $request->user()?->can('access-senior-admin-dashboard') ?? false,
+                    'mutationLocked' => $request->user() ? app(MutationLock::class)->locked() : false,
                     'managePayroll' => $request->user()?->can('manage-payroll') ?? false,
                     'payrollReports' => $request->user()?->can('access-payroll-reports') ?? false,
                     'manageUsers' => $request->user()?->can('manage-users') ?? false,
                     'exportEmployees' => $request->user()?->can('export-employees') ?? false,
                     'exportEmployeesKhusus' => $request->user()?->can('export-employees-khusus') ?? false,
                     'developer' => $request->user()?->can('access-developer-settings') ?? false,
+                    'deleteApplicants' => $request->user()?->can('delete-applicants') ?? false,
                 ],
             ],
             'flash' => [

@@ -4,9 +4,12 @@ namespace App\Observers;
 
 use App\Models\AdminVisibilitySetting;
 use App\Models\AttendanceRecord;
+use App\Models\EmployeeFile;
 use App\Models\Karyawan;
+use App\Models\PayrollAdjustment;
 use App\Models\PayrollItem;
 use App\Models\PayrollPeriod;
+use App\Models\PayrollVariable;
 use App\Models\Setting;
 use App\Support\PayrollAuditService;
 use Illuminate\Database\Eloquent\Model;
@@ -129,6 +132,80 @@ class PayrollAuditObserver
                 subjectLabel: "Payroll item #{$model->id}",
                 changes: $changes,
                 metadata: ['payroll_period_id' => $model->payroll_period_id],
+                employee: $employee instanceof Karyawan ? $employee : null,
+            );
+
+            return;
+        }
+
+        if ($model instanceof PayrollAdjustment) {
+            $employee = $model->relationLoaded('karyawan')
+                ? $model->karyawan
+                : Karyawan::query()->find($model->karyawan_id);
+            $changes = $this->auditService->changesFor(
+                $model,
+                PayrollAuditService::PAYROLL_ADJUSTMENT_FIELDS,
+                $mode,
+            );
+
+            if ($changes === []) {
+                return;
+            }
+
+            $this->auditService->record(
+                eventType: 'payroll_adjustment_'.$mode,
+                subjectType: 'payroll_adjustment',
+                subjectId: $model->id,
+                subjectLabel: "{$model->name} · {$model->type}",
+                changes: $changes,
+                employee: $employee instanceof Karyawan ? $employee : null,
+            );
+
+            return;
+        }
+
+        if ($model instanceof PayrollVariable) {
+            $changes = $this->auditService->changesFor(
+                $model,
+                PayrollAuditService::PAYROLL_VARIABLE_FIELDS,
+                $mode,
+            );
+
+            if ($changes === []) {
+                return;
+            }
+
+            $this->auditService->record(
+                eventType: 'payroll_variable_'.$mode,
+                subjectType: 'payroll_variable',
+                subjectId: $model->id,
+                subjectLabel: $model->name,
+                changes: $changes,
+            );
+
+            return;
+        }
+
+        if ($model instanceof EmployeeFile) {
+            $employee = $model->relationLoaded('karyawan')
+                ? $model->karyawan
+                : Karyawan::query()->find($model->karyawan_id);
+            $changes = $this->auditService->changesFor(
+                $model,
+                PayrollAuditService::EMPLOYEE_FILE_FIELDS,
+                $mode,
+            );
+
+            if ($changes === []) {
+                return;
+            }
+
+            $this->auditService->record(
+                eventType: 'employee_file_'.$mode,
+                subjectType: 'employee_file',
+                subjectId: $model->id,
+                subjectLabel: "{$model->type} · {$model->original_name}",
+                changes: $changes,
                 employee: $employee instanceof Karyawan ? $employee : null,
             );
 

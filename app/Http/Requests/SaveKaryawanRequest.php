@@ -34,7 +34,9 @@ class SaveKaryawanRequest extends FormRequest
     {
         $karyawan = $this->route('karyawan');
         $karyawanId = $karyawan instanceof Karyawan ? $karyawan->getKey() : null;
-        $salaryRestricted = $this->salaryRestricted();
+        $salaryRestricted = $karyawan instanceof Karyawan
+            && $this->user() instanceof User
+            && app(AdminSalaryVisibility::class)->shouldMaskSalary($karyawan, $this->user());
 
         return [
             'nama' => ['required', 'string', 'max:255'],
@@ -66,19 +68,19 @@ class SaveKaryawanRequest extends FormRequest
             ],
             'hp' => ['nullable', 'string', 'max:30'],
             'telepon' => ['nullable', 'string', 'max:30'],
-            'tempat_lahir' => ['required', 'string', 'max:255'],
-            'tanggal_lahir' => ['required', 'date', 'before:today'],
-            'gender' => ['required', Rule::in(['Laki-laki', 'Perempuan'])],
+            'tempat_lahir' => ['nullable', 'string', 'max:255'],
+            'tanggal_lahir' => ['nullable', 'date', 'before:today'],
+            'gender' => ['nullable', Rule::in(['Laki-laki', 'Perempuan'])],
             'status_pernikahan' => ['nullable', Rule::in(KaryawanOptions::MARITAL_STATUSES)],
             'golongan_darah' => ['nullable', Rule::in(['A', 'B', 'AB', 'O'])],
             'agama' => ['nullable', Rule::in(KaryawanOptions::AGAMA)],
-            'etnis_id' => ['required', 'integer', 'exists:etnis,id'],
-            'jenis_identitas' => ['required', Rule::in(['KTP', 'SIM', 'Paspor'])],
-            'no_identitas' => ['required', 'string', 'max:50'],
-            'alamat_identitas' => ['required', 'string', 'max:255'],
-            'alamat_tinggal_sekarang' => ['required', 'string', 'max:255'],
+            'etnis_id' => ['nullable', 'integer', 'exists:etnis,id'],
+            'jenis_identitas' => ['nullable', Rule::in(['KTP', 'SIM', 'Paspor'])],
+            'no_identitas' => ['nullable', 'string', 'max:50'],
+            'alamat_identitas' => ['nullable', 'string', 'max:255'],
+            'alamat_tinggal_sekarang' => ['nullable', 'string', 'max:255'],
             'status_karyawan' => ['required', Rule::enum(KaryawanStatus::class)],
-            'tanggal_bergabung' => ['required', 'date'],
+            'tanggal_bergabung' => ['nullable', 'date'],
             'tanggal_resigned' => [
                 'nullable',
                 'date',
@@ -90,9 +92,9 @@ class SaveKaryawanRequest extends FormRequest
                 Rule::requiredIf($this->input('status_karyawan') === KaryawanStatus::Blacklist->value),
             ],
             'company_id' => ['required', 'integer', 'exists:companies,id'],
-            'directorate_id' => ['required', 'integer', 'exists:directorates,id'],
-            'department_id' => ['required', 'integer', 'exists:departments,id'],
-            'jabatan_id' => ['required', 'integer', 'exists:jabatans,id'],
+            'directorate_id' => ['nullable', 'integer', 'exists:directorates,id'],
+            'department_id' => ['nullable', 'integer', 'exists:departments,id'],
+            'jabatan_id' => ['nullable', 'integer', 'exists:jabatans,id'],
             'job_grade_id' => ['nullable', 'integer', 'exists:job_grades,id'],
             'nama_bank' => ['nullable', Rule::in(KaryawanOptions::BANKS)],
             'nomor_rekening' => [
@@ -120,7 +122,7 @@ class SaveKaryawanRequest extends FormRequest
                 },
             ],
             'metode_penggajian' => ['required', Rule::enum(PayrollMethod::class)],
-            'gaji_pokok' => $salaryRestricted ? ['nullable', 'integer', 'min:0'] : ['required', 'integer', 'min:0'],
+            'gaji_pokok' => [$salaryRestricted ? 'nullable' : 'required', 'integer', 'min:0'],
             'gaji_tetap' => ['nullable', 'integer', 'min:0'],
             'gaji_overtime' => ['required', 'integer', 'min:0'],
             'gaji_shift_malam_satpam' => ['nullable', 'integer', 'min:0'],
@@ -131,7 +133,7 @@ class SaveKaryawanRequest extends FormRequest
             'tunjangan_lembur_sabtu' => ['nullable', 'integer', 'min:0'],
             'tunjangan_lama_kerja' => ['nullable', 'integer', 'min:0'],
             'tunjangan_housing' => ['nullable', 'integer', 'min:0'],
-            'iuran_air' => ['required', 'integer', 'min:0'],
+            'iuran_air' => ['nullable', 'integer', 'min:0'],
             'denda' => ['nullable', 'integer', 'min:0'],
             'iuran_locker' => ['nullable', 'integer', 'min:0'],
             'gaji_bpjs' => ['nullable', 'integer', 'min:0'],
@@ -149,19 +151,9 @@ class SaveKaryawanRequest extends FormRequest
             'hubungan_1' => ['nullable', 'string', 'max:50'],
             'hubungan_2' => ['nullable', 'string', 'max:50'],
             'tanggungan' => ['nullable', 'integer', 'min:0'],
-            'pendidikan' => ['required', Rule::in(KaryawanOptions::PENDIDIKAN)],
+            'pendidikan' => ['nullable', Rule::in(KaryawanOptions::PENDIDIKAN)],
             'jurusan' => ['nullable', 'string', 'max:100'],
             'nama_kampus' => ['nullable', 'string', 'max:255'],
         ];
-    }
-
-    private function salaryRestricted(): bool
-    {
-        $karyawan = $this->route('karyawan');
-        $user = $this->user();
-
-        return $karyawan instanceof Karyawan
-            && $user instanceof User
-            && app(AdminSalaryVisibility::class)->shouldMaskSalary($karyawan, $user);
     }
 }

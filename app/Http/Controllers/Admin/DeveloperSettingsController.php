@@ -18,8 +18,11 @@ use App\Support\Attendance\AttendanceBulkCorrectionService;
 use App\Support\Attendance\AttendanceCleanupService;
 use App\Support\Attendance\AttendancePolicySettings;
 use App\Support\MasterDataResources;
+use App\Support\Payroll\BucketUsageService;
 use App\Support\Payroll\KaryawanMigrationService;
+use App\Support\Payroll\LegacyPayrollBucketCopyService;
 use App\Support\PayrollAuditService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -37,6 +40,7 @@ class DeveloperSettingsController extends Controller
         AttendanceCleanupService $attendanceCleanupService,
         AdminSalaryVisibility $salaryVisibility,
         AttendancePolicySettings $attendancePolicySettings,
+        LegacyPayrollBucketCopyService $legacyBucketCopy,
     ): Response {
         Gate::authorize('access-developer-settings');
 
@@ -47,7 +51,11 @@ class DeveloperSettingsController extends Controller
             $resource = 'companies';
         }
 
-        if (! in_array($initialSection, ['work-schedules', 'attendance-bulk'], true)) {
+        if (! in_array($initialSection, [
+            'work-schedules',
+            'attendance-bulk',
+            'payroll-adjustment-import',
+        ], true)) {
             $initialSection = 'master';
         }
 
@@ -238,6 +246,7 @@ class DeveloperSettingsController extends Controller
             'masterCopyResult' => session('master_copy_result'),
             'attendanceCleanupMonths' => $attendanceCleanupService->monthOptions(),
             'attendanceCleanupResult' => session('attendance_cleanup_result'),
+            'payrollAdjustmentImportResult' => session('payroll_adjustment_import_result'),
             'nationalHolidays' => $nationalHolidays,
             'calendarOverrides' => $calendarOverrides,
             'specialWorkSchedules' => $specialWorkSchedules,
@@ -294,7 +303,59 @@ class DeveloperSettingsController extends Controller
                     ->whereIn('status_karyawan', KaryawanStatus::valuesForFilter('active'))
                     ->count(),
             ],
+            'legacyBucketCopy' => [
+                'source_bucket' => LegacyPayrollBucketCopyService::SourceBucket,
+                'source_pattern' => 'Applicants/{id_file_karyawan}/',
+                'target_pattern' => 'employees/{PAYROLL_COMPANY_CODE}/{id_file_karyawan}/',
+                'eligible_employees' => $legacyBucketCopy->eligibleEmployeeCount(),
+            ],
         ]);
+    }
+
+    public function copyLegacyBucketBatch(
+        Request $request,
+        LegacyPayrollBucketCopyService $legacyBucketCopy,
+    ): JsonResponse {
+        Gate::authorize('access-developer-settings');
+        @set_time_limit(300);
+
+        $validated = $request->validate([
+            'nips' => ['nullable', 'array', 'max:200'],
+            'nips.*' => ['integer'],
+            'offset' => ['required_without:nips', 'integer', 'min:0'],
+            'limit' => ['required_without:nips', 'integer', 'between:1,200'],
+            'refresh_index' => ['sometimes', 'boolean'],
+        ]);
+
+        try {
+            if (! empty($validated['nips'])) {
+                return response()->json($legacyBucketCopy->copySelected(
+                    array_map('intval', $validated['nips']),
+                ));
+            }
+
+            return response()->json($legacyBucketCopy->copyBatch(
+                (int) $validated['offset'],
+                (int) $validated['limit'],
+                (bool) ($validated['refresh_index'] ?? false),
+            ));
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return response()->json([
+                'message' => 'Copy bucket gagal: '.$exception->getMessage(),
+            ], 500);
+        }
+    }
+
+    public function bucketUsage(
+        Request $request,
+        BucketUsageService $bucketUsage,
+    ): JsonResponse {
+        Gate::authorize('access-developer-settings');
+        @set_time_limit(300);
+
+        return response()->json($bucketUsage->all($request->boolean('refresh')));
     }
 
     public function updateAdminSalaryLimit(

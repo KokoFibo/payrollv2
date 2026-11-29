@@ -36,6 +36,7 @@ import Skeleton from "primevue/skeleton";
 import Tag from "primevue/tag";
 import Textarea from "primevue/textarea";
 import Toast from "primevue/toast";
+import ToggleSwitch from "primevue/toggleswitch";
 
 const appName = import.meta.env.VITE_APP_NAME || "Payroll Workspace";
 const PayrollPreset = definePreset(Aura, {
@@ -107,6 +108,7 @@ createInertiaApp({
             .component("Tag", Tag)
             .component("Textarea", Textarea)
             .component("Toast", Toast)
+            .component("ToggleSwitch", ToggleSwitch)
             .mount(el);
     },
     progress: {

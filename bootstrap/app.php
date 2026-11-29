@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureMutationsAreUnlocked;
 use App\Http\Middleware\EnsurePasswordChanged;
 use App\Http\Middleware\EnsurePayrollAccess;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -26,6 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'password.changed' => EnsurePasswordChanged::class,
+            'mutations.unlocked' => EnsureMutationsAreUnlocked::class,
         ]);
 
         $middleware->redirectGuestsTo(fn (Request $request) => route('login'));

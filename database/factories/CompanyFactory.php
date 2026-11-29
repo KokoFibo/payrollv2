@@ -13,6 +13,7 @@ class CompanyFactory extends Factory
     public function definition(): array
     {
         return [
+            'code' => fake()->unique()->slug(2),
             'name' => fake()->unique()->company(),
         ];
     }

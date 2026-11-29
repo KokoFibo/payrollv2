@@ -15,8 +15,11 @@ return new class extends Migration
             'jabatans',
             'etnis',
         ] as $tableName) {
-            Schema::create($tableName, function (Blueprint $table) {
+            Schema::create($tableName, function (Blueprint $table) use ($tableName) {
                 $table->id();
+                if ($tableName === 'companies') {
+                    $table->string('code', 50)->nullable()->unique();
+                }
                 $table->string('name')->nullable()->unique();
                 $table->timestamps();
             });

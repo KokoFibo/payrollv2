@@ -20,10 +20,35 @@ const navigation = computed(() => {
         });
     }
 
+    if (page.props.auth?.can?.seniorAdmin) {
+        items.splice(1, 0, {
+            label: "Senior Admin",
+            routeName: "admin.senior-admin-dashboard.index",
+            icon: "pi pi-verified",
+        });
+    }
+
     if (page.props.auth?.can?.managePayroll) {
         items.push(
-            { label: "Employees", routeName: "admin.employees.index", icon: "pi pi-users" },
+            {
+                label: "Employees",
+                routeName: "admin.employees.index",
+                routePattern: "admin.employees.*",
+                icon: "pi pi-users",
+            },
+            {
+                label: "Applicant",
+                routeName: "admin.applicants.index",
+                routePattern: "admin.applicants.*",
+                icon: "pi pi-id-card",
+            },
             { label: "Attendance", routeName: "admin.attendance.index", icon: "pi pi-clock" },
+            {
+                label: "Bonus & Potongan",
+                routeName: "admin.payroll-adjustments.index",
+                routePattern: "admin.payroll-adjustments.*",
+                icon: "pi pi-percentage",
+            },
         );
     }
 
@@ -59,7 +84,9 @@ const navigation = computed(() => {
     return items;
 });
 
-const isActive = (routeName) => route().current(routeName);
+const isActive = (item) => (
+    route().current(item.routePattern || item.routeName)
+);
 </script>
 
 <template>
@@ -75,13 +102,13 @@ const isActive = (routeName) => route().current(routeName);
             :class="[
                 'group relative flex h-10 items-center rounded-xl text-[13px] font-semibold transition',
                 collapsed ? 'justify-center px-0' : 'gap-3 px-3',
-                isActive(item.routeName)
+                isActive(item)
                     ? 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-100 dark:bg-brand-500/10 dark:text-brand-100 dark:ring-brand-500/20'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white',
             ]"
             @click="emit('navigate')"
         >
-            <span v-if="isActive(item.routeName)" class="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-brand-600 dark:bg-brand-300" />
+            <span v-if="isActive(item)" class="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-brand-600 dark:bg-brand-300" />
             <i :class="item.icon" class="text-base" />
             <span v-if="!collapsed" class="truncate">{{ item.label }}</span>
         </Link>
