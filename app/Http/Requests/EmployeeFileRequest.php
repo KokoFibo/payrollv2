@@ -24,12 +24,11 @@ class EmployeeFileRequest extends FormRequest
      */
     public function rules(): array
     {
-        $isReplacement = $this->route('fileId') !== null;
         $extensions = implode(',', config('payroll.employee_document_upload.extensions', []));
 
         return [
             'type' => [
-                Rule::requiredIf(! $isReplacement),
+                'required',
                 'string',
                 Rule::in(array_keys(config('payroll.employee_documents', []))),
             ],

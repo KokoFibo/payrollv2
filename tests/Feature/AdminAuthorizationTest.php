@@ -1,7 +1,6 @@
 <?php
 
 use App\Enums\KaryawanStatus;
-use App\Models\EmployeeFile;
 use App\Models\Karyawan;
 use App\Models\PayrollAdjustment;
 use App\Models\PayrollAuditLog;
@@ -87,16 +86,6 @@ test('admin can update and delete unused bonus variable names without approval',
 test('admin cannot delete employees or mutate employee documents', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = authorizationTestEmployee(['id_file_karyawan' => 'AUTHADMIN1']);
-    $path = 'employees/factory/AUTHADMIN1/ktp.webp';
-    $file = EmployeeFile::query()->create([
-        'karyawan_id' => $employee->id,
-        'type' => 'ktp',
-        'original_name' => 'ktp.webp',
-        'path' => $path,
-        'mime_type' => 'image/webp',
-        'file_size' => 7,
-        'source' => 'applicant',
-    ]);
 
     $this->actingAs($admin)
         ->delete(route('admin.employees.destroy', $employee))
@@ -106,16 +95,7 @@ test('admin cannot delete employees or mutate employee documents', function () {
         ->post(route('admin.employees.files.store', $employee), ['type' => 'kk'])
         ->assertForbidden();
 
-    $this->actingAs($admin)
-        ->post(route('admin.employees.files.update', [$employee, $file->id]), ['_method' => 'put'])
-        ->assertForbidden();
-
-    $this->actingAs($admin)
-        ->delete(route('admin.employees.files.destroy', [$employee, $file->id]))
-        ->assertForbidden();
-
-    expect($employee->fresh())->not->toBeNull()
-        ->and($file->fresh())->not->toBeNull();
+    expect($employee->fresh())->not->toBeNull();
 });
 
 test('senior admin can delete employee without approval', function () {

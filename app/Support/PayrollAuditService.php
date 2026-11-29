@@ -39,9 +39,6 @@ class PayrollAuditService
         'payroll_variable_created' => 'Nama bonus/potongan dibuat',
         'payroll_variable_updated' => 'Nama bonus/potongan diubah',
         'payroll_variable_deleted' => 'Nama bonus/potongan dihapus',
-        'employee_file_created' => 'Dokumen karyawan ditambahkan',
-        'employee_file_updated' => 'Dokumen karyawan diganti',
-        'employee_file_deleted' => 'Dokumen karyawan dihapus',
         'payroll_setting_created' => 'Konfigurasi payroll dibuat',
         'payroll_setting_updated' => 'Konfigurasi payroll diubah',
         'payroll_setting_deleted' => 'Konfigurasi payroll dihapus',
@@ -156,14 +153,6 @@ class PayrollAuditService
     public const PAYROLL_VARIABLE_FIELDS = [
         'type' => 'Jenis',
         'name' => 'Nama',
-    ];
-
-    public const EMPLOYEE_FILE_FIELDS = [
-        'type' => 'Jenis dokumen',
-        'original_name' => 'Nama file',
-        'mime_type' => 'MIME type',
-        'file_size' => 'Ukuran file',
-        'source' => 'Sumber',
     ];
 
     public const VISIBILITY_FIELDS = [

@@ -4,7 +4,6 @@ namespace App\Observers;
 
 use App\Models\AdminVisibilitySetting;
 use App\Models\AttendanceRecord;
-use App\Models\EmployeeFile;
 use App\Models\Karyawan;
 use App\Models\PayrollAdjustment;
 use App\Models\PayrollItem;
@@ -181,32 +180,6 @@ class PayrollAuditObserver
                 subjectId: $model->id,
                 subjectLabel: $model->name,
                 changes: $changes,
-            );
-
-            return;
-        }
-
-        if ($model instanceof EmployeeFile) {
-            $employee = $model->relationLoaded('karyawan')
-                ? $model->karyawan
-                : Karyawan::query()->find($model->karyawan_id);
-            $changes = $this->auditService->changesFor(
-                $model,
-                PayrollAuditService::EMPLOYEE_FILE_FIELDS,
-                $mode,
-            );
-
-            if ($changes === []) {
-                return;
-            }
-
-            $this->auditService->record(
-                eventType: 'employee_file_'.$mode,
-                subjectType: 'employee_file',
-                subjectId: $model->id,
-                subjectLabel: "{$model->type} · {$model->original_name}",
-                changes: $changes,
-                employee: $employee instanceof Karyawan ? $employee : null,
             );
 
             return;

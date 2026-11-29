@@ -104,7 +104,6 @@ class AiSearchSchema
             'job_grade_name' => $this->field('Nama Job Grade', 'ai_job_grade.grade_name', 'text', true, true),
             'etnis_name' => $this->field('Etnis', 'ai_etnis.name', 'text', true, true),
             'attendance_count' => $this->field('Jumlah Attendance', '(SELECT COUNT(*) FROM attendance_records ai_attendance WHERE ai_attendance.karyawan_id = karyawans.id)', 'integer', true, true),
-            'file_count' => $this->field('Jumlah File', '(SELECT COUNT(*) FROM employee_files ai_files WHERE ai_files.karyawan_id = karyawans.id)', 'integer', true, true),
             'payroll_item_count' => $this->field('Jumlah Item Payroll', '(SELECT COUNT(*) FROM payroll_items ai_payroll WHERE ai_payroll.karyawan_id = karyawans.id)', 'integer', true, true),
         ];
     }

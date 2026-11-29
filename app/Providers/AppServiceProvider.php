@@ -4,7 +4,6 @@ namespace App\Providers;
 
 use App\Models\AdminVisibilitySetting;
 use App\Models\AttendanceRecord;
-use App\Models\EmployeeFile;
 use App\Models\Karyawan;
 use App\Models\PayrollAdjustment;
 use App\Models\PayrollItem;
@@ -55,7 +54,6 @@ class AppServiceProvider extends ServiceProvider
         PayrollItem::observe(PayrollAuditObserver::class);
         PayrollAdjustment::observe(PayrollAuditObserver::class);
         PayrollVariable::observe(PayrollAuditObserver::class);
-        EmployeeFile::observe(PayrollAuditObserver::class);
         Setting::observe(PayrollAuditObserver::class);
         AdminVisibilitySetting::observe(PayrollAuditObserver::class);
 

@@ -9,6 +9,7 @@ defineProps({
     employee: { type: Object, required: true },
     salaryRestricted: { type: Boolean, default: false },
     files: { type: Array, default: () => [] },
+    documentsError: { type: String, default: "" },
 });
 
 const page = usePage();
@@ -115,7 +116,10 @@ function date(value) {
                         </template>
                     </Card>
 
-                    <EmployeeFileGallery :files="files" />
+                    <EmployeeFileGallery
+                        :files="files"
+                        :error="documentsError"
+                    />
                 </div>
 
                 <div class="space-y-6">

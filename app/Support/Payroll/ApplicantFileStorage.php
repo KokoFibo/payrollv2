@@ -4,12 +4,9 @@ namespace App\Support\Payroll;
 
 use App\Models\ApplicantData;
 use App\Models\ApplicantFile;
-use App\Models\EmployeeFile;
 use App\Models\Karyawan;
 use Illuminate\Contracts\Filesystem\Filesystem;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -24,30 +21,6 @@ class ApplicantFileStorage
             }
 
             return $this->sourceDisk()->url($file->filename);
-        } catch (\Throwable $exception) {
-            report($exception);
-
-            return null;
-        }
-    }
-
-    public function payrollUrl(EmployeeFile $file, Karyawan $employee): ?string
-    {
-        try {
-            $path = $this->resolveEmployeeFilePath($file, $employee);
-
-            if ($path === null) {
-                return null;
-            }
-
-            if (config('payroll.files.visibility', 'private') === 'private') {
-                return $this->payrollDisk()->temporaryUrl(
-                    $path,
-                    now()->addMinutes((int) config('payroll.files.url_ttl_minutes', 10)),
-                );
-            }
-
-            return $this->payrollDisk()->url($path);
         } catch (\Throwable $exception) {
             report($exception);
 
@@ -97,94 +70,6 @@ class ApplicantFileStorage
         return $copied;
     }
 
-    /**
-     * @param  iterable<int, array{file: ApplicantFile, path: string}>  $copied
-     * @return list<EmployeeFile>
-     */
-    public function recordsFor(iterable $copied, Karyawan $employee): array
-    {
-        $records = [];
-
-        foreach ($copied as $item) {
-            $file = $item['file'];
-            $extension = strtolower(pathinfo($file->filename, PATHINFO_EXTENSION));
-            $records[] = EmployeeFile::query()->create([
-                'karyawan_id' => $employee->id,
-                'type' => $file->type ?: 'lainnya',
-                'original_name' => $file->originalName,
-                'path' => $item['path'],
-                'mime_type' => match ($extension) {
-                    'pdf' => 'application/pdf',
-                    'webp' => 'image/webp',
-                    'jpg', 'jpeg' => 'image/jpeg',
-                    'png' => 'image/png',
-                    default => 'application/octet-stream',
-                },
-                'file_size' => $this->payrollDisk()->size($item['path']),
-                'source' => 'applicant',
-                'source_file_id' => $file->id,
-            ]);
-        }
-
-        return $records;
-    }
-
-    public function storeEmployeeFile(
-        UploadedFile $upload,
-        string $type,
-        Karyawan $employee,
-        string $companyCode,
-    ): EmployeeFile {
-        $stored = $this->putEmployeeUpload($upload, $type, $employee, $companyCode);
-
-        return EmployeeFile::query()->create([
-            'karyawan_id' => $employee->id,
-            ...$stored,
-            'type' => $type,
-            'source' => 'admin',
-            'source_file_id' => null,
-        ]);
-    }
-
-    public function replaceEmployeeFile(
-        UploadedFile $upload,
-        EmployeeFile $file,
-        Karyawan $employee,
-        string $companyCode,
-    ): EmployeeFile {
-        $oldPath = $this->resolveEmployeeFilePath($file, $employee) ?? $file->path;
-        $stored = $this->putEmployeeUpload($upload, $file->type, $employee, $companyCode);
-
-        try {
-            DB::transaction(function () use ($file, $stored): void {
-                $file->update([
-                    ...$stored,
-                    'source' => 'admin',
-                    'source_file_id' => null,
-                ]);
-            });
-        } catch (\Throwable $exception) {
-            $this->deletePayrollPaths([$stored['path']]);
-
-            throw $exception;
-        }
-
-        $this->deletePayrollPaths([$oldPath]);
-
-        return $file->fresh();
-    }
-
-    public function deleteEmployeeFile(EmployeeFile $file): void
-    {
-        $disk = $this->payrollDisk();
-
-        if ($file->path !== '' && $disk->exists($file->path) && ! $disk->delete($file->path)) {
-            throw new RuntimeException('File payroll gagal dihapus dari bucket.');
-        }
-
-        $file->delete();
-    }
-
     public function deleteApplicantFiles(ApplicantData $applicant, string $companyCode): void
     {
         $disk = $this->sourceDisk();
@@ -219,84 +104,11 @@ class ApplicantFileStorage
         return Storage::disk('applicant_s3');
     }
 
-    /**
-     * @return array{
-     *     original_name: string,
-     *     path: string,
-     *     mime_type: string,
-     *     file_size: int
-     * }
-     */
-    private function putEmployeeUpload(
-        UploadedFile $upload,
-        string $type,
-        Karyawan $employee,
-        string $companyCode,
-    ): array {
-        $directory = $this->employeeFileDirectory($employee, $companyCode);
-        $extension = strtolower($upload->extension() ?: 'bin');
-        $filename = "{$type}-".Str::lower(Str::random(20)).".{$extension}";
-        $path = $this->payrollDisk()->putFileAs(
-            $directory,
-            $upload,
-            $filename,
-            ['visibility' => config('payroll.files.visibility', 'private')],
-        );
-
-        if (! is_string($path) || $path === '') {
-            throw new RuntimeException('File payroll gagal disimpan ke bucket.');
-        }
-
-        return [
-            'original_name' => mb_substr(basename($upload->getClientOriginalName()), 0, 255),
-            'path' => $path,
-            'mime_type' => $upload->getMimeType() ?: 'application/octet-stream',
-            'file_size' => $upload->getSize(),
-        ];
-    }
-
     private function employeeFileDirectory(Karyawan $employee, string $companyCode): string
     {
         $reference = $this->employeeReference($employee);
 
         return "employees/{$companyCode}/{$reference}";
-    }
-
-    private function resolveEmployeeFilePath(EmployeeFile $file, Karyawan $employee): ?string
-    {
-        $disk = $this->payrollDisk();
-
-        if ($disk->exists($file->path)) {
-            return $file->path;
-        }
-
-        $filename = basename(str_replace('\\', '/', $file->path));
-        $reference = preg_replace(
-            '/[^A-Za-z0-9_-]/',
-            '_',
-            trim((string) $employee->id_file_karyawan),
-        );
-
-        if ($reference === null || $reference === '') {
-            return null;
-        }
-
-        $prefix = trim((string) config('payroll.files.legacy_prefix', 'Applicants'), '/');
-        $companyCode = trim((string) config('payroll.company_code', 'factory'), '/');
-        $candidates = array_values(array_unique(array_filter([
-            $filename !== '' ? "{$prefix}/{$reference}/{$filename}" : null,
-            $filename !== ''
-                ? "{$prefix}/{$companyCode}/{$reference}/{$filename}"
-                : null,
-        ])));
-
-        foreach ($candidates as $path) {
-            if ($disk->exists($path)) {
-                return $path;
-            }
-        }
-
-        return null;
     }
 
     private function employeeReference(Karyawan $employee): string
