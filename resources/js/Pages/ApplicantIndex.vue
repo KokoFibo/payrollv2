@@ -236,7 +236,7 @@ function deleteApplicant(applicant) {
                 <FormField label="Status rekrutmen" required>
                     <Select v-model="selectedStatus" :options="statuses" option-label="label" option-value="value" class="w-full" />
                 </FormField>
-                <Message v-if="selectedStatus === 'accepted'" severity="success" :closable="false">Status diterima akan membuat karyawan, menyalin semua gambar ke bucket payroll, dan memakai PKWT sebagai status awal.</Message>
+                <Message v-if="selectedStatus === 'accepted'" severity="success" :closable="false">Status diterima akan membuat karyawan, menyalin semua gambar ke bucket lama, dan memakai PKWT sebagai status awal.</Message>
                 <div class="flex justify-end gap-2">
                     <Button label="Batal" severity="secondary" text @click="statusDialog = false" />
                     <Button label="Simpan Status" icon="pi pi-check" @click="saveStatus" />

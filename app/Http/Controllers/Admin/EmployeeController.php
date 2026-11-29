@@ -332,7 +332,7 @@ class EmployeeController extends Controller
 
         $type = $request->string('type')->toString();
         $maximum = (int) config("payroll.employee_documents.{$type}.max_files", 1);
-        $current = $karyawan->files()->where('type', $type)->count();
+        $current = $this->employeeFileQuery($karyawan)->where('type', $type)->count();
 
         if ($current >= $maximum) {
             throw ValidationException::withMessages([
@@ -395,7 +395,7 @@ class EmployeeController extends Controller
         return back()->with('toast', [
             'type' => 'success',
             'title' => 'Dokumen dihapus',
-            'message' => "{$name} berhasil dihapus dari bucket payroll.",
+            'message' => "{$name} berhasil dihapus dari bucket lama.",
         ]);
     }
 
@@ -724,13 +724,13 @@ class EmployeeController extends Controller
      *     mime_type: string|null,
      *     file_size: int|null,
      *     url: string|null,
-     *     source: string
+     *     source: string,
+     *     editable: bool
      * }>
      */
     private function employeeFiles(Karyawan $karyawan): array
     {
-        return $karyawan->files()
-            ->orderBy('id')
+        return $this->employeeFileQuery($karyawan)
             ->get()
             ->map(fn (EmployeeFile $file): array => [
                 'id' => $file->id,
@@ -742,10 +742,29 @@ class EmployeeController extends Controller
                 'original_name' => $file->original_name,
                 'mime_type' => $file->mime_type,
                 'file_size' => $file->file_size,
-                'url' => $this->files->payrollUrl($file),
+                'url' => $this->files->payrollUrl($file, $karyawan),
                 'source' => $file->source,
+                'editable' => (int) $file->karyawan_id === (int) $karyawan->id,
             ])
             ->all();
+    }
+
+    private function employeeFileQuery(Karyawan $karyawan): Builder
+    {
+        $reference = mb_strtolower(trim((string) $karyawan->id_file_karyawan));
+
+        return EmployeeFile::query()
+            ->where(function (Builder $query) use ($karyawan, $reference): void {
+                $query->where('karyawan_id', $karyawan->id);
+
+                if ($reference !== '') {
+                    $query->orWhereRaw(
+                        "LOWER(SUBSTRING_INDEX(SUBSTRING_INDEX(TRIM(path), '/', 3), '/', -1)) = ?",
+                        [$reference],
+                    );
+                }
+            })
+            ->orderBy('id');
     }
 
     /**

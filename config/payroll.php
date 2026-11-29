@@ -7,6 +7,7 @@ return [
     'files' => [
         'visibility' => env('PAYROLL_FILE_VISIBILITY', 'private'),
         'url_ttl_minutes' => (int) env('PAYROLL_FILE_URL_TTL_MINUTES', 10),
+        'legacy_prefix' => env('PAYROLL_FILE_LEGACY_PREFIX', 'Applicants'),
     ],
     'applicant_document_labels' => [
         'ktp' => 'KTP / Passport',

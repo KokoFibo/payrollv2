@@ -17,7 +17,6 @@ use App\Support\Attendance\AttendanceScheduleResolver;
 use App\Support\Attendance\CalendarOverrideResolver;
 use App\Support\Attendance\NationalHolidayResolver;
 use App\Support\Attendance\SpecialWorkScheduleResolver;
-use App\Support\Payroll\RelocateEmployeeFiles;
 use App\Support\PayrollCompanyContext;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\Gate;
@@ -48,10 +47,6 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        if ($this->app->runningInConsole()) {
-            $this->commands([RelocateEmployeeFiles::class]);
-        }
-
         Vite::prefetch(concurrency: 3);
 
         Karyawan::observe(PayrollAuditObserver::class);
