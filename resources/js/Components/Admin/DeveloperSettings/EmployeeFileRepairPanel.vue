@@ -18,11 +18,14 @@ const storageError = ref("");
 const form = useForm({});
 let loaded = false;
 
+const ambiguousReferenceCount = computed(() => Number(
+    preview.value?.ambiguous_reference_count ?? 0,
+));
 const canRepair = computed(() => (
     preview.value
     && preview.value.candidate_files > 0
-    && preview.value.conflict_count === 0
-    && preview.value.ambiguous_reference_count === 0
+    && Number(preview.value.conflict_count) === 0
+    && ambiguousReferenceCount.value === 0
 ));
 
 async function loadPreview(force = false) {
@@ -190,6 +193,66 @@ watch(
                     Mapping hanya dijalankan jika tidak ada konflik <span class="font-mono">source_file_id</span>
                     dan setiap <span class="font-mono">id_file_karyawan</span> hanya dimiliki satu karyawan.
                     Path yang tidak cocok dibiarkan tanpa perubahan.
+                </div>
+
+                <Message
+                    v-if="!canRepair"
+                    severity="warn"
+                    :closable="false"
+                    class="mt-4"
+                >
+                    <div class="space-y-1 text-sm">
+                        <p class="font-bold">Perbaikan belum dapat dijalankan.</p>
+                        <p v-if="ambiguousReferenceCount > 0">
+                            {{ Number(ambiguousReferenceCount).toLocaleString("id-ID") }}
+                            <span class="font-mono">id_file_karyawan</span>
+                            dipakai oleh lebih dari satu karyawan.
+                        </p>
+                        <p v-if="Number(preview.conflict_count) > 0">
+                            Ada {{ Number(preview.conflict_count).toLocaleString("id-ID") }} konflik
+                            <span class="font-mono">source_file_id</span>.
+                        </p>
+                        <p v-if="Number(preview.candidate_files) === 0">
+                            Tidak ada dokumen yang perlu dipetakan ulang.
+                        </p>
+                    </div>
+                </Message>
+
+                <div
+                    v-if="preview.ambiguous_references?.length"
+                    class="overflow-hidden rounded-2xl border border-amber-200 dark:border-amber-900/50"
+                >
+                    <div class="border-b border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-900/50 dark:bg-amber-950/30">
+                        <p class="text-sm font-bold text-amber-800 dark:text-amber-200">ID karyawan duplikat</p>
+                        <p class="mt-1 text-xs text-amber-700/80 dark:text-amber-200/70">
+                            Maksimal 100 ID ditampilkan. Karyawan per ID dibatasi 10 baris.
+                        </p>
+                    </div>
+                    <div class="max-h-80 divide-y divide-amber-100 overflow-auto dark:divide-amber-900/40">
+                        <div
+                            v-for="ambiguous in preview.ambiguous_references"
+                            :key="ambiguous.reference"
+                            class="p-4"
+                        >
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="rounded bg-amber-100 px-2 py-1 font-mono text-xs text-amber-900 dark:bg-amber-500/15 dark:text-amber-100">
+                                    {{ ambiguous.reference }}
+                                </span>
+                                <span class="text-xs text-slate-500 dark:text-slate-400">
+                                    dipakai oleh {{ Number(ambiguous.employee_count).toLocaleString("id-ID") }} karyawan
+                                </span>
+                            </div>
+                            <div class="mt-2 grid gap-1 text-xs text-slate-600 dark:text-slate-300 sm:grid-cols-2">
+                                <p
+                                    v-for="employee in ambiguous.employees"
+                                    :key="employee.id"
+                                    class="truncate"
+                                >
+                                    {{ employee.nip || "Tanpa NIP" }} · {{ employee.nama || "Tanpa nama" }}
+                                </p>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <div v-if="preview.conflicts.length" class="overflow-hidden rounded-2xl border border-red-200 dark:border-red-900/50">
