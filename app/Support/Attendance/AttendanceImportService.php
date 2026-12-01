@@ -101,9 +101,17 @@ class AttendanceImportService
                 $slotPunches['first_out']['punched_at'] ?? null,
                 $slotPunches['second_in']['punched_at'] ?? null,
                 $slotPunches['second_out']['punched_at'] ?? null,
+                $timeSummary['is_half_day'],
             );
             $lateMinutes = $lateness['total_minutes'];
             $isLate = $lateness['is_late'];
+            $nightShiftAllowance = $timeSummary['night_shift_allowance'];
+
+            if ($schedule->shift === 'night' && $isLate && $nightShiftAllowance > 0) {
+                $nightShiftAllowance = 0.0;
+                $timeSummary['notes'][] = 'Allowance shift malam tidak diberikan karena ada keterlambatan.';
+            }
+            $timeSummary['night_shift_allowance'] = $nightShiftAllowance;
             $duplicateCount = max(0, count($punches) - count($effectivePunches));
             $hasMissingPunch = ! $this->timeCalculator->hasCompleteEntryAndExit(
                 array_values($slotPunches),
@@ -118,7 +126,9 @@ class AttendanceImportService
                 $schedule,
             );
             $checkOutDifference = $this->minuteDifference($schedule->expectedCheckOut, $lastPunch);
-            $earlyLeaveMinutes = $schedule->profile !== 'security' && ! $hasMissingPunch
+            $earlyLeaveMinutes = ! in_array($schedule->profile, ['security', 'qc_aging'], true)
+                && ! $timeSummary['is_half_day']
+                && ! $hasMissingPunch
                 ? max(0, -$checkOutDifference)
                 : 0;
             $latePenaltyHours = $lateness['penalty_hours'] > 0
@@ -179,11 +189,11 @@ class AttendanceImportService
                 'expected_check_out' => $schedule->expectedCheckOut->format('H:i:s'),
                 'last_out_day_offset' => $lastOutDayOffset,
                 'worked_hours' => $timeSummary['worked_hours'],
-                'worked_days' => 1,
+                'worked_days' => $timeSummary['is_half_day'] ? 0.5 : 1,
                 'overtime_hours' => $timeSummary['overtime_hours'],
                 'holiday_worked_hours' => $timeSummary['holiday_worked_hours'],
                 'holiday_overtime_hours' => $timeSummary['holiday_overtime_hours'],
-                'night_shift_allowance' => $timeSummary['night_shift_allowance'],
+                'night_shift_allowance' => $nightShiftAllowance,
                 'raw_punch_count' => count($punches),
                 'effective_punch_count' => count($clockPunches),
                 'duplicate_punch_count' => $duplicateCount,

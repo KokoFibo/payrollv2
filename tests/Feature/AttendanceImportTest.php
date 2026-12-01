@@ -496,6 +496,60 @@ test('attendance import maps the new production break shifts', function () {
         ->requires_review->toBeFalse();
 });
 
+test('attendance import applies general half-day and late night allowance rules', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $production = Department::factory()->create(['name' => 'Production']);
+    $generalWorker = Jabatan::factory()->create(['name' => 'General Worker']);
+    $halfDayEmployee = Karyawan::factory()->create([
+        'nip' => 6093,
+        'nama' => 'Half Day Employee',
+        'department_id' => $production->id,
+        'jabatan_id' => $generalWorker->id,
+    ]);
+    $lateNightEmployee = Karyawan::factory()->create([
+        'nip' => 6094,
+        'nama' => 'Late Night Employee',
+        'department_id' => $production->id,
+        'jabatan_id' => $generalWorker->id,
+    ]);
+    $file = UploadedFile::fake()->createWithContent(
+        'half-day-and-late-night.xlsx',
+        attendanceImportWorkbook([
+            ['User ID', 'Name', 'Department', '19'],
+            [$halfDayEmployee->nip, 'Half Day Employee', 'Production', '7:45 AM'],
+            [null, null, null, '12:45 PM'],
+            [$lateNightEmployee->nip, 'Late Night Employee', 'Production', '8:10 PM'],
+            [null, null, null, '11:00 PM'],
+            [null, null, null, '12:00 AM+'],
+            [null, null, null, '5:00 AM+'],
+        ], '2026-11-19'),
+    );
+
+    $this->actingAs($admin)
+        ->post(route('admin.attendance.import'), [
+            'attendance_file' => $file,
+        ])
+        ->assertRedirect();
+
+    $records = AttendanceRecord::query()
+        ->whereIn('karyawan_id', [$halfDayEmployee->id, $lateNightEmployee->id])
+        ->get()
+        ->keyBy('karyawan_id');
+
+    expect($records[$halfDayEmployee->id])
+        ->status->toBe('present')
+        ->worked_hours->toBe('4.0')
+        ->worked_days->toBe('0.5')
+        ->late_minutes->toBe(0)
+        ->late_penalty_hours->toBeNull()
+        ->requires_review->toBeFalse()
+        ->and($records[$lateNightEmployee->id])
+        ->shift->toBe('night')
+        ->status->toBe('late')
+        ->worked_hours->toBe('7.0')
+        ->night_shift_allowance->toBe('0.0');
+});
+
 test('attendance import ignores extra punches still inside the break window', function () {
     $admin = User::factory()->create(['role' => 5]);
     $production = Department::factory()->create(['name' => 'Production']);

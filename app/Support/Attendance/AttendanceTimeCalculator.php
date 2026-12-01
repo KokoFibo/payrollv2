@@ -24,6 +24,7 @@ class AttendanceTimeCalculator
      *     holiday_overtime_hours: float,
      *     night_shift_allowance: float,
      *     requires_review: bool,
+     *     is_half_day: bool,
      *     notes: list<string>
      * }
      */
@@ -53,8 +54,25 @@ class AttendanceTimeCalculator
         }
 
         $notes = [...$notes, ...$completenessIssues];
+        $isHalfDay = $this->isHalfDay(
+            $schedule,
+            $firstIn,
+            $firstOut,
+            $secondIn,
+            $secondOut,
+            $overtimeIn,
+            $overtimeOut,
+        );
 
-        if ($schedule->profile === 'security') {
+        if ($isHalfDay) {
+            $actualHours = $this->hoursBetween($firstIn, $secondOut);
+            $workedHours = min(
+                $schedule->standardWorkHours / 2,
+                max(0.0, $actualHours - $schedule->breakHours),
+            );
+            $overtimeHours = 0.0;
+            $notes[] = 'Kerja setengah hari: jam kerja dihitung dari selisih punch masuk dan keluar tanpa potongan keterlambatan.';
+        } elseif ($schedule->profile === 'security') {
             [$workedHours, $overtimeHours] = $this->securityHours(
                 $schedule,
                 $firstIn,
@@ -104,6 +122,7 @@ class AttendanceTimeCalculator
                 'holiday_overtime_hours' => (float) ($overtimeHours * 2),
                 'night_shift_allowance' => $nightShiftAllowance,
                 'requires_review' => $requiresReview,
+                'is_half_day' => $isHalfDay,
                 'notes' => $notes,
             ];
         }
@@ -115,8 +134,37 @@ class AttendanceTimeCalculator
             'holiday_overtime_hours' => 0.0,
             'night_shift_allowance' => $nightShiftAllowance,
             'requires_review' => $requiresReview,
+            'is_half_day' => $isHalfDay,
             'notes' => $notes,
         ];
+    }
+
+    private function isHalfDay(
+        AttendanceSchedule $schedule,
+        CarbonImmutable $firstIn,
+        ?CarbonImmutable $firstOut,
+        ?CarbonImmutable $secondIn,
+        ?CarbonImmutable $secondOut,
+        ?CarbonImmutable $overtimeIn,
+        ?CarbonImmutable $overtimeOut,
+    ): bool {
+        if (
+            $schedule->profile !== 'general'
+            || $firstOut !== null
+            || $secondIn !== null
+            || $secondOut === null
+            || $overtimeIn !== null
+            || $overtimeOut !== null
+        ) {
+            return false;
+        }
+
+        $halfDayCutoff = $schedule->expectedCheckIn->addHours(
+            ($schedule->standardWorkHours / 2) + $schedule->breakHours,
+        );
+
+        return $secondOut->lessThanOrEqualTo($halfDayCutoff)
+            && $secondOut->greaterThan($firstIn);
     }
 
     /**
@@ -204,6 +252,7 @@ class AttendanceTimeCalculator
      *     holiday_overtime_hours: float,
      *     night_shift_allowance: float,
      *     requires_review: bool,
+     *     is_half_day: bool,
      *     notes: list<string>
      * }  $summary
      * @return array{
@@ -213,6 +262,7 @@ class AttendanceTimeCalculator
      *     holiday_overtime_hours: float,
      *     night_shift_allowance: float,
      *     requires_review: bool,
+     *     is_half_day: bool,
      *     notes: list<string>
      * }
      */
@@ -428,6 +478,7 @@ class AttendanceTimeCalculator
      *     holiday_overtime_hours: float,
      *     night_shift_allowance: float,
      *     requires_review: bool,
+     *     is_half_day: bool,
      *     notes: list<string>
      * }
      */
@@ -440,6 +491,7 @@ class AttendanceTimeCalculator
             'holiday_overtime_hours' => 0.0,
             'night_shift_allowance' => 0.0,
             'requires_review' => $requiresReview,
+            'is_half_day' => false,
             'notes' => $notes,
         ];
     }
