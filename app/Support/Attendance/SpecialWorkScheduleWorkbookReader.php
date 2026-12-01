@@ -26,6 +26,11 @@ class SpecialWorkScheduleWorkbookReader
         'check_out_day_offset' => ['akhirshift'],
         'standard_work_hours' => ['jamkerja', 'jamkerjareguler'],
         'expected_punch_count' => ['jumlahpunch', 'punch'],
+        'overtime_starts_at' => ['jamlemburmulai', 'mulailenbur'],
+        'overtime_ends_at' => ['jamlemburselesai', 'selesailembur'],
+        'break_sequence' => ['urutanistirahat', 'istirahatke'],
+        'break_out' => ['keluaristirahat'],
+        'break_in' => ['masukistirahat'],
         'company_name' => ['company', 'perusahaan'],
         'notes' => ['catatan', 'keterangan'],
     ];
@@ -44,11 +49,16 @@ class SpecialWorkScheduleWorkbookReader
      *     check_out_day_offset: string,
      *     standard_work_hours: string,
      *     expected_punch_count: string,
+     *     overtime_starts_at: string,
+     *     overtime_ends_at: string,
+     *     break_sequence: string,
+     *     break_out: string,
+     *     break_in: string,
      *     company_name: string,
      *     notes: string
      * }>
      */
-    public function read(string $path): array
+    public function read(string $path, string $sheetName = 'Jadwal Ramadan'): array
     {
         $archive = new ZipArchive;
 
@@ -64,11 +74,15 @@ class SpecialWorkScheduleWorkbookReader
                 throw new DomainException('Struktur workbook Excel tidak valid.');
             }
 
-            $worksheetPath = $this->worksheetPath($workbookXml, $relationshipsXml);
+            $worksheetPath = $this->worksheetPath(
+                $workbookXml,
+                $relationshipsXml,
+                $sheetName,
+            );
             $worksheetXml = $archive->getFromName($worksheetPath);
 
             if ($worksheetXml === false) {
-                throw new DomainException('Tab Jadwal Kerja tidak ditemukan pada workbook.');
+                throw new DomainException("Tab {$sheetName} tidak ditemukan pada workbook.");
             }
 
             $sharedStrings = $this->sharedStrings($archive);
@@ -120,7 +134,11 @@ class SpecialWorkScheduleWorkbookReader
         return $rows;
     }
 
-    private function worksheetPath(string $workbookXml, string $relationshipsXml): string
+    private function worksheetPath(
+        string $workbookXml,
+        string $relationshipsXml,
+        string $sheetName,
+    ): string
     {
         $workbook = $this->loadXml($workbookXml);
         $workbookXPath = new DOMXPath($workbook);
@@ -131,15 +149,22 @@ class SpecialWorkScheduleWorkbookReader
                 continue;
             }
 
-            if (Str::lower(trim($candidate->getAttribute('name'))) === 'jadwal kerja') {
+            if (Str::lower(trim($candidate->getAttribute('name'))) === Str::lower($sheetName)) {
                 $sheet = $candidate;
 
                 break;
             }
         }
 
+        if (
+            ! $sheet instanceof DOMElement
+            && Str::lower($sheetName) === 'jadwal ramadan'
+        ) {
+            return $this->worksheetPath($workbookXml, $relationshipsXml, 'Jadwal Kerja');
+        }
+
         if (! $sheet instanceof DOMElement) {
-            throw new DomainException('Tab Jadwal Kerja tidak ditemukan pada workbook.');
+            throw new DomainException("Tab {$sheetName} tidak ditemukan pada workbook.");
         }
 
         $relationshipId = $sheet->getAttributeNS(self::RelationshipNamespace, 'id');
@@ -311,6 +336,11 @@ class SpecialWorkScheduleWorkbookReader
      *     check_out_day_offset: string,
      *     standard_work_hours: string,
      *     expected_punch_count: string,
+     *     overtime_starts_at: string,
+     *     overtime_ends_at: string,
+     *     break_sequence: string,
+     *     break_out: string,
+     *     break_in: string,
      *     company_name: string,
      *     notes: string
      * }|null
@@ -341,6 +371,11 @@ class SpecialWorkScheduleWorkbookReader
             'check_out_day_offset' => $value('check_out_day_offset'),
             'standard_work_hours' => str_replace(',', '.', $value('standard_work_hours')),
             'expected_punch_count' => $value('expected_punch_count'),
+            'overtime_starts_at' => $this->timeValue($value('overtime_starts_at')),
+            'overtime_ends_at' => $this->timeValue($value('overtime_ends_at')),
+            'break_sequence' => $value('break_sequence'),
+            'break_out' => $this->timeValue($value('break_out')),
+            'break_in' => $this->timeValue($value('break_in')),
             'company_name' => $value('company_name'),
             'notes' => $value('notes'),
         ];

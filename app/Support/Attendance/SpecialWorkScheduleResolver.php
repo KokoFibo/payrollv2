@@ -36,6 +36,7 @@ class SpecialWorkScheduleResolver
         }
 
         return $this->cache[$cacheKey] = SpecialWorkSchedule::query()
+            ->with('breaks')
             ->whereDate('starts_on', '<=', $attendanceDate->toDateString())
             ->whereDate('ends_on', '>=', $attendanceDate->toDateString())
             ->where(function ($query) use ($companyId): void {

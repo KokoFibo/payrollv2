@@ -4,24 +4,28 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ImportSpecialWorkScheduleRequest;
+use App\Support\Attendance\RegularWorkScheduleImportService;
 use App\Support\Attendance\SpecialWorkScheduleImportService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class AttendanceScheduleGuideController extends Controller
 {
     public const TemplateFilename = 'Jadwal Kerja Regular Yifang - Final + Jam Kerja Maks.xlsx';
 
-    public function download(): BinaryFileResponse
+    public const TemplateAsset = 'attendance-schedule-guide.xlsx.b64';
+
+    public function download(): Response
     {
         Gate::authorize('manage-payroll');
 
-        $path = self::templatePath();
-        abort_unless(is_file($path), 404, 'Template pedoman jadwal belum tersedia.');
+        $contents = self::templateContents();
 
-        return response()->download($path, self::TemplateFilename, [
+        return response($contents, 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="'.self::TemplateFilename.'"',
+            'Content-Length' => (string) strlen($contents),
         ]);
     }
 
@@ -48,8 +52,45 @@ class AttendanceScheduleGuideController extends Controller
             ]);
     }
 
+    public function importRegular(
+        ImportSpecialWorkScheduleRequest $request,
+        RegularWorkScheduleImportService $importService,
+    ): RedirectResponse {
+        $result = $importService->import(
+            $request->file('schedule_file'),
+            $request->user()->id,
+        );
+
+        return redirect()
+            ->route('admin.developer-settings.index', [
+                'section' => 'regular-work-schedules',
+            ])
+            ->with('toast', [
+                'type' => 'success',
+                'title' => 'Jadwal reguler diimpor',
+                'message' => "{$result['created']} jadwal baru ditambahkan, "
+                    ."{$result['updated']} jadwal diperbarui, dan "
+                    ."{$result['recalculated']} attendance dihitung ulang.",
+            ]);
+    }
+
     public static function templatePath(): string
     {
-        return resource_path('templates/attendance/'.self::TemplateFilename);
+        return resource_path('templates/attendance/'.self::TemplateAsset);
+    }
+
+    public static function templateAvailable(): bool
+    {
+        return is_file(self::templatePath());
+    }
+
+    public static function templateContents(): string
+    {
+        $path = self::templatePath();
+        abort_unless(is_file($path), 404, 'Template pedoman jadwal belum tersedia.');
+        $contents = base64_decode((string) file_get_contents($path), true);
+        abort_unless(is_string($contents), 404, 'Template pedoman jadwal tidak valid.');
+
+        return $contents;
     }
 }

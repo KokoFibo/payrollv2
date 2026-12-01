@@ -12,6 +12,7 @@ class AttendanceTimeCalculator
 
     public function __construct(
         private ?AttendancePolicySettings $policySettings = null,
+        private ?AttendanceBreakRuleMatcher $breakRuleMatcher = null,
     ) {}
 
     /**
@@ -165,49 +166,34 @@ class AttendanceTimeCalculator
             return null;
         }
 
-        if ($schedule->breakRules === []) {
-            if ($schedule->breakWindowEnd === null) {
-                return null;
-            }
+        $matchedBreak = $this->matchingBreakRule($schedule, $firstOut);
 
-            $returnTime = $firstOut->startOfDay()
-                ->setTimeFromTimeString($schedule->breakWindowEnd);
-
-            return $returnTime->lessThanOrEqualTo($firstOut)
-                ? $returnTime->addDay()
-                : $returnTime;
+        if ($matchedBreak !== null) {
+            return $matchedBreak['in'];
         }
 
-        $firstOutMinutes = ($firstOut->hour * 60) + $firstOut->minute;
-        $closestRule = null;
-        $closestDistance = null;
-
-        foreach ($schedule->breakRules as $rule) {
-            if (! is_array($rule) || ! isset($rule['out'], $rule['in'])) {
-                continue;
-            }
-
-            [$outHour, $outMinute] = array_map('intval', explode(':', (string) $rule['out'], 2));
-            $outMinutes = ($outHour * 60) + $outMinute;
-            $distance = abs($firstOutMinutes - $outMinutes);
-            $distance = min($distance, 1440 - $distance);
-
-            if ($closestDistance === null || $distance < $closestDistance) {
-                $closestRule = $rule;
-                $closestDistance = $distance;
-            }
-        }
-
-        if ($closestRule === null) {
+        if ($schedule->breakWindowEnd === null) {
             return null;
         }
 
         $returnTime = $firstOut->startOfDay()
-            ->setTimeFromTimeString((string) $closestRule['in']);
+            ->setTimeFromTimeString($schedule->breakWindowEnd);
 
         return $returnTime->lessThanOrEqualTo($firstOut)
             ? $returnTime->addDay()
             : $returnTime;
+    }
+
+    /**
+     * @return array{sequence: int, out: CarbonImmutable, in: CarbonImmutable}|null
+     */
+    public function matchingBreakRule(
+        AttendanceSchedule $schedule,
+        ?CarbonImmutable $firstOut,
+        ?CarbonImmutable $secondIn = null,
+    ): ?array {
+        return ($this->breakRuleMatcher ??= new AttendanceBreakRuleMatcher)
+            ->match($schedule, $firstOut, $secondIn);
     }
 
     /**
@@ -356,12 +342,16 @@ class AttendanceTimeCalculator
         bool &$requiresReview,
     ): float {
         $overtimeHours = 0.0;
+        $overtimeBoundary = $this->maximum(
+            $schedule->expectedCheckOut,
+            $schedule->expectedOvertimeStart ?? $schedule->expectedCheckOut,
+        );
 
         if ($overtimeOut !== null) {
             $overtimeStart = $this->roundOvertimeStart(
                 $this->maximum(
-                    $overtimeIn ?? $schedule->expectedCheckOut,
-                    $schedule->expectedCheckOut,
+                    $overtimeIn ?? $overtimeBoundary,
+                    $overtimeBoundary,
                 ),
             );
             $overtimeHours += $this->floorToHalfHour(
@@ -372,9 +362,9 @@ class AttendanceTimeCalculator
             $requiresReview = true;
         }
 
-        if ($secondOut !== null && $secondOut->greaterThan($schedule->expectedCheckOut)) {
+        if ($secondOut !== null && $secondOut->greaterThan($overtimeBoundary)) {
             $overtimeHours += $this->floorToHalfHour(
-                $this->hoursBetween($schedule->expectedCheckOut, $secondOut),
+                $this->hoursBetween($overtimeBoundary, $secondOut),
             );
             $notes[] = 'Checkout kedua melewati jam kerja; kelebihan waktu dihitung sebagai lembur.';
         }

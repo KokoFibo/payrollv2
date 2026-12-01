@@ -9,6 +9,7 @@ use App\Models\Directorate;
 use App\Models\Jabatan;
 use App\Models\Karyawan;
 use App\Models\NationalHoliday;
+use App\Models\RegularWorkSchedule;
 use App\Models\User;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -71,6 +72,7 @@ test('admin can create update and delete attendance', function () {
             'overtime_hours' => 0.75,
             'notes' => 'Traffic delay',
         ])
+        ->assertSessionHasNoErrors()
         ->assertRedirect();
 
     $record = AttendanceRecord::query()->firstOrFail();
@@ -563,6 +565,16 @@ test('editing reviewed attendance requires another review', function () {
         'first_out' => '12:00:00',
         'second_in' => '13:00:00',
         'second_out' => '17:00:00',
+        'expected_check_in' => '08:00:00',
+        'expected_check_out' => '17:00:00',
+        'worked_hours' => 8,
+        'overtime_hours' => 0,
+        'holiday_worked_hours' => 0,
+        'holiday_overtime_hours' => 0,
+        'night_shift_allowance' => 0,
+        'late_minutes' => 0,
+        'early_leave_minutes' => 0,
+        'has_missing_punch' => false,
         'requires_review' => false,
         'review_resolved_at' => now(),
         'review_resolved_by' => $admin->id,
@@ -602,6 +614,90 @@ test('editing reviewed attendance requires another review', function () {
             ->where('records.data.0.requires_review', true));
 });
 
+test('changing the regular schedule reopens a resolved attendance review', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    $department = Department::factory()->create(['name' => 'Production']);
+    $jabatan = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+    $record = AttendanceRecord::factory()->for($employee)->create([
+        'attendance_date' => '2026-11-19',
+        'status' => 'present',
+        'first_in' => '08:00:00',
+        'first_out' => '11:00:00',
+        'second_in' => '12:00:00',
+        'second_out' => '17:00:00',
+        'expected_check_in' => '08:00:00',
+        'expected_check_out' => '17:00:00',
+        'worked_hours' => 8,
+        'late_minutes' => 0,
+        'early_leave_minutes' => 0,
+        'has_missing_punch' => false,
+        'requires_review' => false,
+        'review_resolved_at' => now(),
+        'review_resolved_by' => $developer->id,
+        'review_resolution_note' => 'Review sebelumnya.',
+    ]);
+
+    $this->actingAs($developer)
+        ->post(route('admin.developer-settings.regular-work-schedules.store'), [
+            'name' => 'Perubahan Reguler',
+            'starts_on' => '2026-11-18',
+            'ends_on' => null,
+            'schedule_profile' => 'general',
+            'day_type' => 'sunday_thursday',
+            'shift' => 'day',
+            'check_in' => '08:00',
+            'check_out' => '17:00',
+            'check_out_day_offset' => 0,
+            'standard_work_hours' => 8,
+            'expected_punch_count' => 4,
+            'breaks' => [
+                ['break_out' => '13:00', 'break_in' => '14:00'],
+            ],
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect();
+
+    $regularSchedule = RegularWorkSchedule::query()
+        ->where('name', 'Perubahan Reguler')
+        ->with('breaks')
+        ->firstOrFail();
+    $closestSchedule = (new \App\Support\Attendance\RegularWorkScheduleResolver)->findClosestFor(
+        'general',
+        'sunday_thursday',
+        \Carbon\CarbonImmutable::parse('2026-11-19'),
+        \Carbon\CarbonImmutable::parse('2026-11-19 08:00:00'),
+    );
+    expect($closestSchedule?->id)->toBe($regularSchedule->id);
+    $resolvedSchedule = app(\App\Support\Attendance\AttendanceScheduleResolver::class)->resolve(
+        $employee,
+        \Carbon\CarbonImmutable::parse('2026-11-19'),
+        \Carbon\CarbonImmutable::parse('2026-11-19 08:00:00'),
+    );
+    expect($regularSchedule->breaks)->toHaveCount(1)
+        ->and($resolvedSchedule->breakRules)->toHaveCount(1)
+        ->and($resolvedSchedule->breakWindowStart)->toBe('13:00');
+
+    expect($record->refresh())
+        ->status->toBe('late')
+        ->worked_hours->toBe('6.0')
+        ->late_minutes->toBe(120)
+        ->late_penalty_hours->toBe(2)
+        ->requires_review->toBeTrue()
+        ->review_resolved_at->toBeNull()
+        ->review_resolved_by->toBeNull()
+        ->comparison_notes->toContain('Jadwal kerja berubah setelah review; menunggu review ulang.');
+    $this->assertDatabaseHas('regular_work_schedules', [
+        'name' => 'Perubahan Reguler',
+        'starts_on' => '2026-11-18',
+    ]);
+    expect(RegularWorkSchedule::query()->where('name', 'Perubahan Reguler')->firstOrFail()->breaks)
+        ->toHaveCount(1);
+});
+
 test('saving reviewed attendance without changes preserves review', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = Karyawan::factory()->create();
@@ -612,6 +708,18 @@ test('saving reviewed attendance without changes preserves review', function () 
         'first_out' => '12:00:00',
         'second_in' => '13:00:00',
         'second_out' => '17:00:00',
+        'expected_check_in' => '08:00:00',
+        'expected_check_out' => '17:00:00',
+        'shift' => 'day',
+        'schedule_profile' => 'general',
+        'worked_hours' => 8,
+        'overtime_hours' => 0,
+        'holiday_worked_hours' => 0,
+        'holiday_overtime_hours' => 0,
+        'night_shift_allowance' => 0,
+        'late_minutes' => 0,
+        'early_leave_minutes' => 0,
+        'has_missing_punch' => false,
         'requires_review' => false,
         'review_resolved_at' => now(),
         'review_resolved_by' => $admin->id,
@@ -983,6 +1091,40 @@ test('inline edit marks an early break out as late', function () {
 
     expect($record)
         ->status->toBe('late')
+        ->late_minutes->toBe(1)
+        ->late_penalty_hours->toBe(1)
+        ->comparison_notes->toContain('Keluar istirahat 1 menit lebih awal.');
+});
+
+test('inline edit applies zero tolerance to the new first break shift', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Production']);
+    $jabatan = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-19',
+            'status' => 'present',
+            'first_in' => '08:00',
+            'first_out' => '10:59',
+            'second_in' => '12:00',
+            'second_out' => '17:00',
+            'overtime_in' => null,
+            'overtime_out' => null,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->whereDate('attendance_date', '2026-11-19')
+        ->firstOrFail();
+
+    expect($record)
         ->late_minutes->toBe(1)
         ->late_penalty_hours->toBe(1)
         ->comparison_notes->toContain('Keluar istirahat 1 menit lebih awal.');

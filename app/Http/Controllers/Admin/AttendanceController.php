@@ -133,7 +133,7 @@ class AttendanceController extends Controller
                 'unmatched_user_ids' => array_slice($import->unmatched_user_ids ?? [], 0, 10),
             ]);
         $specialWorkSchedules = SpecialWorkSchedule::query()
-            ->with(['company:id,name'])
+            ->with(['company:id,name', 'breaks'])
             ->orderByDesc('starts_on')
             ->orderBy('name')
             ->orderBy('schedule_profile')
@@ -159,6 +159,17 @@ class AttendanceController extends Controller
                 'check_out_day_offset' => $schedule->check_out_day_offset,
                 'standard_work_hours' => (float) $schedule->standard_work_hours,
                 'expected_punch_count' => $schedule->expected_punch_count,
+                'overtime_starts_at' => $schedule->overtime_starts_at
+                    ? substr($schedule->overtime_starts_at, 0, 5)
+                    : null,
+                'overtime_ends_at' => $schedule->overtime_ends_at
+                    ? substr($schedule->overtime_ends_at, 0, 5)
+                    : null,
+                'breaks' => $schedule->breaks->map(fn ($break): array => [
+                    'sequence' => $break->sequence,
+                    'break_out' => substr((string) $break->break_out, 0, 5),
+                    'break_in' => substr((string) $break->break_in, 0, 5),
+                ])->values()->all(),
                 'notes' => $schedule->notes,
             ]);
         $directorateOptions = $this->directorateOptions($companyId);
@@ -171,7 +182,7 @@ class AttendanceController extends Controller
             'specialWorkSchedules' => $specialWorkSchedules,
             'scheduleGuide' => [
                 'filename' => AttendanceScheduleGuideController::TemplateFilename,
-                'downloadAvailable' => is_file(AttendanceScheduleGuideController::templatePath()),
+                'downloadAvailable' => AttendanceScheduleGuideController::templateAvailable(),
                 'profiles' => $scheduleGuideData->profiles(),
                 'requirements' => $scheduleGuideData->requirements(),
             ],

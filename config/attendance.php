@@ -1,14 +1,23 @@
 <?php
 
-$dayBreakRules = [
+$standardDayBreakRules = [
     ['out' => '11:30', 'in' => '12:30'],
     ['out' => '12:00', 'in' => '13:00'],
+];
+$generalDayBreakRules = [
+    ['out' => '11:00', 'in' => '12:00'],
+    ...$standardDayBreakRules,
+];
+$generalNightBreakRules = [
+    ['out' => '23:00', 'in' => '00:00'],
+    ['out' => '23:30', 'in' => '00:30'],
+    ['out' => '00:00', 'in' => '01:00'],
 ];
 $nightBreakRules = [
     ['out' => '23:30', 'in' => '00:30'],
     ['out' => '00:00', 'in' => '01:00'],
 ];
-$saturdayDayBreakRules = $dayBreakRules;
+$saturdayDayBreakRules = $generalDayBreakRules;
 $saturdayNightBreakRules = [
     ['out' => '20:30', 'in' => '21:30'],
     ['out' => '21:00', 'in' => '22:00'],
@@ -40,15 +49,15 @@ return [
             'expected_punch_count' => 4,
             'days' => [
                 'sunday_thursday' => [
-                    'day' => ['check_in' => '08:00', 'check_out' => '17:00', 'check_out_day_offset' => 0, 'standard_hours' => 8, 'break_window' => ['11:30', '13:00'], 'break_rules' => $dayBreakRules],
-                    'night' => ['check_in' => '20:00', 'check_out' => '05:00', 'check_out_day_offset' => 1, 'standard_hours' => 8, 'break_window' => ['23:00', '01:00'], 'break_rules' => $nightBreakRules],
+                    'day' => ['check_in' => '08:00', 'check_out' => '17:00', 'check_out_day_offset' => 0, 'standard_hours' => 8, 'break_window' => ['11:00', '13:00'], 'break_rules' => $generalDayBreakRules],
+                    'night' => ['check_in' => '20:00', 'check_out' => '05:00', 'check_out_day_offset' => 1, 'standard_hours' => 8, 'break_window' => ['23:00', '01:00'], 'break_rules' => $generalNightBreakRules],
                 ],
                 'friday' => [
                     'day' => ['check_in' => '08:00', 'check_out' => '17:00', 'check_out_day_offset' => 0, 'standard_hours' => 7.5, 'break_window' => ['11:30', '13:00'], 'break_rules' => [['out' => '11:30', 'in' => '13:00']]],
-                    'night' => ['check_in' => '20:00', 'check_out' => '05:00', 'check_out_day_offset' => 1, 'standard_hours' => 8, 'break_window' => ['23:00', '01:00'], 'break_rules' => $nightBreakRules],
+                    'night' => ['check_in' => '20:00', 'check_out' => '05:00', 'check_out_day_offset' => 1, 'standard_hours' => 8, 'break_window' => ['23:00', '01:00'], 'break_rules' => $generalNightBreakRules],
                 ],
                 'saturday' => [
-                    'day' => ['check_in' => '08:00', 'check_out' => '15:00', 'check_out_day_offset' => 0, 'standard_hours' => 6, 'break_window' => ['11:30', '13:00'], 'break_rules' => $saturdayDayBreakRules],
+                    'day' => ['check_in' => '08:00', 'check_out' => '15:00', 'check_out_day_offset' => 0, 'standard_hours' => 6, 'break_window' => ['11:00', '13:00'], 'break_rules' => $saturdayDayBreakRules],
                     'night' => ['check_in' => '17:00', 'check_out' => '00:00', 'check_out_day_offset' => 1, 'standard_hours' => 6, 'break_window' => ['20:30', '22:00'], 'break_rules' => $saturdayNightBreakRules],
                 ],
             ],
@@ -58,7 +67,7 @@ return [
             'expected_punch_count' => 2,
             'days' => [
                 'sunday_thursday' => [
-                    'day' => ['check_in' => '08:00', 'check_out' => '20:00', 'check_out_day_offset' => 0, 'standard_hours' => 8, 'break_window' => ['11:30', '13:00'], 'break_rules' => $dayBreakRules],
+                    'day' => ['check_in' => '08:00', 'check_out' => '20:00', 'check_out_day_offset' => 0, 'standard_hours' => 8, 'break_window' => ['11:30', '13:00'], 'break_rules' => $standardDayBreakRules],
                     'night' => ['check_in' => '20:00', 'check_out' => '08:00', 'check_out_day_offset' => 1, 'standard_hours' => 8, 'break_window' => ['23:00', '01:00'], 'break_rules' => $nightBreakRules],
                 ],
                 'friday' => [
@@ -66,7 +75,7 @@ return [
                     'night' => ['check_in' => '20:00', 'check_out' => '08:00', 'check_out_day_offset' => 1, 'standard_hours' => 8, 'break_window' => ['23:00', '01:00'], 'break_rules' => $nightBreakRules],
                 ],
                 'saturday' => [
-                    'day' => ['check_in' => '08:00', 'check_out' => '17:00', 'check_out_day_offset' => 0, 'standard_hours' => 6, 'break_hours' => 1, 'break_window' => ['11:30', '13:00'], 'break_rules' => $saturdayDayBreakRules],
+                    'day' => ['check_in' => '08:00', 'check_out' => '17:00', 'check_out_day_offset' => 0, 'standard_hours' => 6, 'break_hours' => 1, 'break_window' => ['11:30', '13:00'], 'break_rules' => $standardDayBreakRules],
                     'night' => ['check_in' => '17:00', 'check_out' => '00:00', 'check_out_day_offset' => 1, 'standard_hours' => 6, 'break_hours' => 1, 'break_window' => ['20:30', '22:00'], 'break_rules' => $saturdayNightBreakRules],
                 ],
             ],

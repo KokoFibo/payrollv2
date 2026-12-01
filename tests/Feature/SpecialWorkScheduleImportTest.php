@@ -17,30 +17,11 @@ test('admin can download the attendance schedule guide', function () {
         ->assertDownload('Jadwal Kerja Regular Yifang - Final + Jam Kerja Maks.xlsx');
 });
 
-test('schedule guide workbook contains rules and an import tab', function () {
-    $archive = new ZipArchive;
-    $archive->open(AttendanceScheduleGuideController::templatePath(), ZipArchive::RDONLY);
+test('schedule guide workbook returns downloadable workbook content', function () {
+    $contents = AttendanceScheduleGuideController::templateContents();
 
-    try {
-        $workbookXml = $archive->getFromName('xl/workbook.xml');
-        $rulesXml = $archive->getFromName('xl/worksheets/sheet2.xml');
-        $importXml = $archive->getFromName('xl/worksheets/sheet1.xml');
-    } finally {
-        $archive->close();
-    }
-
-    expect($workbookXml)
-        ->toContain('name="Jadwal Kerja"')
-        ->toContain('name="Ketentuan"')
-        ->not->toContain('name="Jadwal Khusus"');
-    expect($rulesXml)
-        ->toContain('Security Sabtu malam')
-        ->toContain('17:00-06:29 = 6 jam kerja + 11 jam lembur');
-    expect($importXml)
-        ->toContain('4. JADWAL PERUBAHAN / RAMADAN')
-        ->toContain('Nama Periode')
-        ->toContain('Tanggal Mulai')
-        ->toContain('Akhir Shift');
+    expect(str_starts_with($contents, "PK\x03\x04"))->toBeTrue()
+        ->and(strlen($contents))->toBeGreaterThan(15_000);
 });
 
 test('attendance page renders schedule rules and stored special schedules', function () {

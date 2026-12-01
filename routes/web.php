@@ -20,6 +20,7 @@ use App\Http\Controllers\Admin\PayrollAdjustmentImportController;
 use App\Http\Controllers\Admin\PayrollController;
 use App\Http\Controllers\Admin\PayrollVariableController;
 use App\Http\Controllers\Admin\ReportController;
+use App\Http\Controllers\Admin\RegularWorkScheduleController;
 use App\Http\Controllers\Admin\SeniorAdminDashboardController;
 use App\Http\Controllers\Admin\ServerHealthController;
 use App\Http\Controllers\Admin\SettingController;
@@ -200,6 +201,14 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
             ->name('developer-settings.special-work-schedules.update');
         Route::delete('/developer-settings/special-work-schedules/{specialWorkSchedule}', [SpecialWorkScheduleController::class, 'destroy'])
             ->name('developer-settings.special-work-schedules.destroy');
+        Route::post('/developer-settings/regular-work-schedules', [RegularWorkScheduleController::class, 'store'])
+            ->name('developer-settings.regular-work-schedules.store');
+        Route::post('/developer-settings/regular-work-schedules/import', [AttendanceScheduleGuideController::class, 'importRegular'])
+            ->name('developer-settings.regular-work-schedules.import');
+        Route::put('/developer-settings/regular-work-schedules/{regularWorkSchedule}', [RegularWorkScheduleController::class, 'update'])
+            ->name('developer-settings.regular-work-schedules.update');
+        Route::delete('/developer-settings/regular-work-schedules/{regularWorkSchedule}', [RegularWorkScheduleController::class, 'destroy'])
+            ->name('developer-settings.regular-work-schedules.destroy');
         Route::put('/developer-settings/admin-salary-limit', [DeveloperSettingsController::class, 'updateAdminSalaryLimit'])
             ->name('developer-settings.admin-salary-limit.update');
         Route::put('/developer-settings/attendance-tolerance', [DeveloperSettingsController::class, 'updateAttendanceTolerance'])

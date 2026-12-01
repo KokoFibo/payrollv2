@@ -40,14 +40,14 @@ class AttendanceRecordEditor
             'overtime_in',
             'overtime_out',
         ];
-        $hasChangedAttendanceData = $existingRecord !== null
+        $attendanceDataChanged = $existingRecord !== null
             && $this->hasChangedAttendanceData($existingRecord, $status, $slotTimes);
         $hadResolvedReview = $existingRecord !== null
             && (
                 $existingRecord->review_resolved_at !== null
                 || $existingRecord->review_resolved_by !== null
             );
-        $reviewReopenedByEdit = $hadResolvedReview && $hasChangedAttendanceData;
+        $reviewReopenedByEdit = false;
         $slots = [];
         $previousPunch = null;
 
@@ -110,10 +110,6 @@ class AttendanceRecordEditor
         $preservedReview = ($existingRecord?->requires_review ?? false)
             && ! $hasMissingPunch
             && ! $timeSummary['requires_review'];
-        $requiresReview = $reviewReopenedByEdit
-            || $preservedReview
-            || $hasMissingPunch
-            || $timeSummary['requires_review'];
         $earlyLeaveMinutes = $schedule->profile !== 'security'
             && $lastPunch !== null
             && ! $hasMissingPunch
@@ -128,6 +124,23 @@ class AttendanceRecordEditor
             $timeSummary,
             $lateness['penalty_hours'],
         );
+        $calculationChanged = $existingRecord !== null
+            && $hadResolvedReview
+            && $this->hasChangedCalculatedData(
+                $existingRecord,
+                $schedule,
+                $timeSummary,
+                $lateness,
+                $calculatedStatus,
+                $earlyLeaveMinutes,
+                $hasMissingPunch,
+            );
+        $reviewReopenedByEdit = $hadResolvedReview
+            && ($attendanceDataChanged || $calculationChanged);
+        $requiresReview = $reviewReopenedByEdit
+            || $preservedReview
+            || $hasMissingPunch
+            || $timeSummary['requires_review'];
         $comparisonNotes = [];
 
         if ($duplicatePunchCount > 0) {
@@ -146,7 +159,9 @@ class AttendanceRecordEditor
         ];
 
         if ($reviewReopenedByEdit) {
-            $comparisonNotes[] = 'Data diubah setelah review; menunggu review ulang.';
+            $comparisonNotes[] = $attendanceDataChanged
+                ? 'Data diubah setelah review; menunggu review ulang.'
+                : 'Jadwal kerja berubah setelah review; menunggu review ulang.';
         } elseif ($preservedReview) {
             $comparisonNotes[] = 'Status review dipertahankan sampai admin menghapusnya secara manual.';
         }
@@ -279,6 +294,34 @@ class AttendanceRecordEditor
         }
 
         return false;
+    }
+
+    /**
+     * @param  array<string, mixed>  $timeSummary
+     * @param  array<string, mixed>  $lateness
+     */
+    private function hasChangedCalculatedData(
+        AttendanceRecord $record,
+        AttendanceSchedule $schedule,
+        array $timeSummary,
+        array $lateness,
+        string $calculatedStatus,
+        int $earlyLeaveMinutes,
+        bool $hasMissingPunch,
+    ): bool {
+        return $record->status !== $calculatedStatus
+            || $record->shift !== $schedule->shift
+            || $record->schedule_profile !== $schedule->profile
+            || $this->shortTime($record->expected_check_in) !== $schedule->expectedCheckIn->format('H:i')
+            || $this->shortTime($record->expected_check_out) !== $schedule->expectedCheckOut->format('H:i')
+            || (float) $record->worked_hours !== (float) $timeSummary['worked_hours']
+            || (float) $record->overtime_hours !== (float) $timeSummary['overtime_hours']
+            || (float) $record->holiday_worked_hours !== (float) $timeSummary['holiday_worked_hours']
+            || (float) $record->holiday_overtime_hours !== (float) $timeSummary['holiday_overtime_hours']
+            || (float) $record->night_shift_allowance !== (float) $timeSummary['night_shift_allowance']
+            || (int) $record->late_minutes !== (int) $lateness['total_minutes']
+            || (int) $record->early_leave_minutes !== $earlyLeaveMinutes
+            || (bool) $record->has_missing_punch !== $hasMissingPunch;
     }
 
     private function shortTime(?string $time): ?string
