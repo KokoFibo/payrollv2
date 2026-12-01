@@ -30,6 +30,9 @@ const form = useForm({
     check_out_day_offset: 0,
     standard_work_hours: 8,
     expected_punch_count: 4,
+    overtime_starts_at: null,
+    overtime_ends_at: null,
+    breaks: [],
     notes: "",
 });
 const periodForm = useForm({
@@ -78,6 +81,9 @@ function openCreate() {
     form.check_out_day_offset = 0;
     form.standard_work_hours = 8;
     form.expected_punch_count = 4;
+    form.overtime_starts_at = null;
+    form.overtime_ends_at = null;
+    form.breaks = [];
     dialogVisible.value = true;
 }
 
@@ -232,8 +238,24 @@ function openEdit(schedule) {
     form.check_out_day_offset = schedule.check_out_day_offset;
     form.standard_work_hours = schedule.standard_work_hours;
     form.expected_punch_count = schedule.expected_punch_count;
+    form.overtime_starts_at = schedule.overtime_starts_at;
+    form.overtime_ends_at = schedule.overtime_ends_at;
+    form.breaks = (schedule.breaks ?? []).map((item) => ({ ...item }));
     form.notes = schedule.notes ?? "";
     dialogVisible.value = true;
+}
+
+function addBreak() {
+    form.breaks.push({
+        break_out: "11:00",
+        break_in: "12:00",
+        break_out_day_offset: 0,
+        break_in_day_offset: 0,
+    });
+}
+
+function removeBreak(index) {
+    form.breaks.splice(index, 1);
 }
 
 function save() {
@@ -337,8 +359,8 @@ function formatDate(value) {
                     <div>
                         <h3 class="text-sm font-semibold text-slate-900 dark:text-white">Upload perubahan jadwal dari Excel</h3>
                         <p class="mt-1 max-w-3xl text-xs leading-5 text-slate-500 dark:text-slate-400">
-                            Isi bagian Jadwal Perubahan / Ramadan pada tab Jadwal Kerja. Jadwal baru akan ditambahkan atau diperbarui;
-                            jadwal lain tidak dihapus.
+                            Isi tab Jadwal Ramadan. Ulangi baris jadwal yang sama untuk menambahkan beberapa shift istirahat.
+                            Jadwal baru akan ditambahkan atau diperbarui; jadwal lain tidak dihapus.
                         </p>
                     </div>
                     <div class="w-full max-w-xl">
@@ -388,6 +410,24 @@ function formatDate(value) {
                 <Column field="expected_punch_count" header="Punch" style="min-width: 80px" />
                 <Column field="standard_work_hours" header="Jam kerja" style="min-width: 95px">
                     <template #body="{ data }">{{ data.standard_work_hours }} jam</template>
+                </Column>
+                <Column header="Istirahat" style="min-width: 230px">
+                    <template #body="{ data }">
+                        <span class="text-xs leading-5">
+                            {{ data.breaks?.length
+                                ? data.breaks.map((item) => `Shift ${item.sequence}: ${item.break_out}-${item.break_in}`).join("; ")
+                                : "Ikut jadwal reguler" }}
+                        </span>
+                    </template>
+                </Column>
+                <Column header="Lembur" style="min-width: 140px">
+                    <template #body="{ data }">
+                        <span class="font-mono text-xs">
+                            {{ data.overtime_starts_at || data.overtime_ends_at
+                                ? `${data.overtime_starts_at || "-"} - ${data.overtime_ends_at || "-"}`
+                                : "-" }}
+                        </span>
+                    </template>
                 </Column>
                 <Column field="notes" header="Catatan" style="min-width: 220px">
                     <template #body="{ data }">{{ data.notes || "-" }}</template>
@@ -468,6 +508,35 @@ function formatDate(value) {
                 <FormField label="Jumlah punch" :error="form.errors.expected_punch_count" required>
                     <InputNumber v-model="form.expected_punch_count" :min="0" :max="6" class="w-full" input-class="w-full" />
                 </FormField>
+            </div>
+            <div class="grid gap-4 sm:grid-cols-2">
+                <FormField label="Mulai lembur" :error="form.errors.overtime_starts_at">
+                    <InputText v-model="form.overtime_starts_at" type="time" class="w-full" />
+                </FormField>
+                <FormField label="Selesai lembur" :error="form.errors.overtime_ends_at">
+                    <InputText v-model="form.overtime_ends_at" type="time" class="w-full" />
+                </FormField>
+            </div>
+            <div class="space-y-3">
+                <div class="flex items-center justify-between gap-3">
+                    <div>
+                        <p class="text-sm font-semibold text-slate-900 dark:text-white">Shift istirahat khusus</p>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">
+                            Kosongkan untuk mengikuti jadwal reguler. Tambahkan dua, tiga, atau lebih shift sesuai kebutuhan.
+                        </p>
+                    </div>
+                    <Button type="button" label="Tambah istirahat" icon="pi pi-plus" size="small" severity="secondary" outlined @click="addBreak" />
+                </div>
+                <div v-for="(item, index) in form.breaks" :key="index" class="grid gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-800 sm:grid-cols-[auto_1fr_1fr_auto]">
+                    <span class="self-center text-xs font-semibold text-slate-500">Shift {{ index + 1 }}</span>
+                    <FormField :label="`Keluar ${index + 1}`" :error="form.errors[`breaks.${index}.break_out`]">
+                        <InputText v-model="item.break_out" type="time" class="w-full" />
+                    </FormField>
+                    <FormField :label="`Masuk ${index + 1}`" :error="form.errors[`breaks.${index}.break_in`]">
+                        <InputText v-model="item.break_in" type="time" class="w-full" />
+                    </FormField>
+                    <Button type="button" icon="pi pi-trash" text rounded severity="danger" aria-label="Hapus shift istirahat" @click="removeBreak(index)" />
+                </div>
             </div>
             <FormField label="Catatan" :error="form.errors.notes">
                 <Textarea v-model="form.notes" rows="3" class="w-full" placeholder="Alasan atau detail perubahan jadwal" />

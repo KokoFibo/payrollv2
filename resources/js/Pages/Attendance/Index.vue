@@ -1844,8 +1844,8 @@ function statusSeverity(status) {
                             Pedoman lengkap jadwal reguler dan periode khusus
                         </p>
                         <p class="mt-1 max-w-3xl text-xs leading-5 text-slate-500 dark:text-slate-400">
-                            File Excel memuat ketentuan lengkap pada tab Ketentuan. Perubahan jadwal Ramadan dilakukan
-                            developer pada bagian Jadwal Perubahan / Ramadan di tab Jadwal Kerja.
+                            File Excel memuat tab Jadwal Reguler, Jadwal Ramadan, dan Ketentuan. Perubahan reguler dan
+                            Ramadan dikelola terpisah oleh developer agar riwayat jadwal tetap terdokumentasi.
                         </p>
                     </div>
                     <Button
@@ -1994,6 +1994,24 @@ function statusSeverity(status) {
                             </Column>
                             <Column header="Reguler" style="min-width: 90px">
                                 <template #body="{ data }">{{ data.standard_work_hours }} jam</template>
+                            </Column>
+                            <Column header="Istirahat" style="min-width: 230px">
+                                <template #body="{ data }">
+                                    <span class="text-xs leading-5">
+                                        {{ data.breaks?.length
+                                            ? data.breaks.map((item) => `Shift ${item.sequence}: ${item.break_out}-${item.break_in}`).join("; ")
+                                            : "Ikut jadwal reguler" }}
+                                    </span>
+                                </template>
+                            </Column>
+                            <Column header="Lembur" style="min-width: 135px">
+                                <template #body="{ data }">
+                                    <span class="font-mono text-xs">
+                                        {{ data.overtime_starts_at || data.overtime_ends_at
+                                            ? `${data.overtime_starts_at || "-"} - ${data.overtime_ends_at || "-"}`
+                                            : "-" }}
+                                    </span>
+                                </template>
                             </Column>
                             <Column field="expected_punch_count" header="Punch" style="min-width: 80px" />
                             <Column field="notes" header="Catatan" style="min-width: 220px">

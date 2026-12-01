@@ -12,6 +12,7 @@ import AttendanceCleanupPanel from "@/Components/Admin/DeveloperSettings/Attenda
 import CalendarOverridePanel from "@/Components/Admin/DeveloperSettings/CalendarOverridePanel.vue";
 import NationalHolidayPanel from "@/Components/Admin/DeveloperSettings/NationalHolidayPanel.vue";
 import PayrollAdjustmentImportPanel from "@/Components/Admin/DeveloperSettings/PayrollAdjustmentImportPanel.vue";
+import RegularWorkSchedulePanel from "@/Components/Admin/DeveloperSettings/RegularWorkSchedulePanel.vue";
 import ServerHealthMonitor from "@/Components/Admin/DeveloperSettings/ServerHealthMonitor.vue";
 import SpecialWorkSchedulePanel from "@/Components/Admin/DeveloperSettings/SpecialWorkSchedulePanel.vue";
 
@@ -31,6 +32,7 @@ const props = defineProps({
     nationalHolidays: { type: Array, required: true },
     calendarOverrides: { type: Array, required: true },
     specialWorkSchedules: { type: Array, required: true },
+    regularWorkSchedules: { type: Array, required: true },
     scheduleGuide: { type: Object, required: true },
     attendanceBulkOptions: { type: Object, required: true },
     initialSection: { type: String, default: "master" },
@@ -72,7 +74,8 @@ const navigationItems = computed(() => [
     { value: "import", section: "import", label: "Copy Karyawan", caption: "Mapping & migrasi", icon: "pi pi-cloud-download" },
     { value: "holidays", section: "holidays", label: "Hari Libur", caption: "Kalender nasional", icon: "pi pi-calendar" },
     { value: "calendar-overrides", section: "calendar-overrides", label: "Pengecualian Kalender", caption: "Libur per company", icon: "pi pi-calendar-clock" },
-    { value: "work-schedules", section: "work-schedules", label: "Jadwal Kerja", caption: "Ramadan & periode khusus", icon: "pi pi-clock" },
+    { value: "regular-work-schedules", section: "regular-work-schedules", label: "Jadwal Reguler", caption: "Jam kerja berlaku tetap", icon: "pi pi-calendar-clock" },
+    { value: "work-schedules", section: "work-schedules", label: "Jadwal Ramadan", caption: "Periode khusus", icon: "pi pi-clock" },
     { value: "attendance-bulk", section: "attendance-bulk", label: "Koreksi Presensi", caption: "Bulk punch & kalkulasi", icon: "pi pi-pencil" },
     { value: "attendance-cleanup", section: "attendance-cleanup", label: "Bersihkan Presensi", caption: "Hapus rekap per bulan", icon: "pi pi-trash" },
     ...props.resources.map((item) => ({
@@ -483,6 +486,14 @@ function copyMasterData() {
             <section v-show="section === 'work-schedules'" class="space-y-4">
                 <SpecialWorkSchedulePanel
                     :schedules="specialWorkSchedules"
+                    :options="workCalendarOptions"
+                    :schedule-guide="scheduleGuide"
+                />
+            </section>
+
+            <section v-show="section === 'regular-work-schedules'" class="space-y-4">
+                <RegularWorkSchedulePanel
+                    :schedules="regularWorkSchedules"
                     :options="workCalendarOptions"
                     :schedule-guide="scheduleGuide"
                 />

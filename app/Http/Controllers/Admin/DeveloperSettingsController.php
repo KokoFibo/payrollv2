@@ -12,6 +12,7 @@ use App\Models\Directorate;
 use App\Models\Jabatan;
 use App\Models\Karyawan;
 use App\Models\NationalHoliday;
+use App\Models\RegularWorkSchedule;
 use App\Models\SpecialWorkSchedule;
 use App\Support\AdminSalaryVisibility;
 use App\Support\Attendance\AttendanceBulkCorrectionService;
@@ -48,6 +49,7 @@ class DeveloperSettingsController extends Controller
         }
 
         if (! in_array($initialSection, [
+            'regular-work-schedules',
             'work-schedules',
             'attendance-bulk',
             'payroll-adjustment-import',
@@ -153,6 +155,7 @@ class DeveloperSettingsController extends Controller
                 'company:id,name',
                 'directorate:id,name',
                 'department:id,name',
+                'breaks',
             ])
             ->orderBy('starts_on')
             ->orderBy('id')
@@ -190,6 +193,73 @@ class DeveloperSettingsController extends Controller
                 'check_out_day_offset' => $schedule->check_out_day_offset,
                 'standard_work_hours' => (float) $schedule->standard_work_hours,
                 'expected_punch_count' => $schedule->expected_punch_count,
+                'overtime_starts_at' => $schedule->overtime_starts_at
+                    ? substr($schedule->overtime_starts_at, 0, 5)
+                    : null,
+                'overtime_ends_at' => $schedule->overtime_ends_at
+                    ? substr($schedule->overtime_ends_at, 0, 5)
+                    : null,
+                'breaks' => $schedule->breaks->map(fn ($break): array => [
+                    'sequence' => $break->sequence,
+                    'break_out' => substr((string) $break->break_out, 0, 5),
+                    'break_in' => substr((string) $break->break_in, 0, 5),
+                    'break_out_day_offset' => $break->break_out_day_offset,
+                    'break_in_day_offset' => $break->break_in_day_offset,
+                ])->values()->all(),
+                'notes' => $schedule->notes,
+            ]);
+        $regularWorkSchedules = RegularWorkSchedule::query()
+            ->with([
+                'company:id,name',
+                'directorate:id,name',
+                'department:id,name',
+                'breaks',
+            ])
+            ->orderByDesc('starts_on')
+            ->orderBy('schedule_profile')
+            ->orderBy('day_type')
+            ->orderBy('shift')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (RegularWorkSchedule $schedule): array => [
+                'id' => $schedule->id,
+                'name' => $schedule->name,
+                'company_id' => $schedule->company_id,
+                'directorate_id' => $schedule->directorate_id,
+                'department_id' => $schedule->department_id,
+                'scope_label' => collect([
+                    $schedule->company?->name,
+                    $schedule->directorate?->name,
+                    $schedule->department?->name,
+                ])->filter()->implode(' / ') ?: 'Global',
+                'starts_on' => $schedule->starts_on->toDateString(),
+                'ends_on' => $schedule->ends_on?->toDateString(),
+                'schedule_profile' => $schedule->schedule_profile,
+                'schedule_profile_label' => $schedule->schedule_profile
+                    ? (RegularWorkSchedule::PROFILES[$schedule->schedule_profile] ?? $schedule->schedule_profile)
+                    : 'Semua profile',
+                'day_type' => $schedule->day_type,
+                'day_type_label' => RegularWorkSchedule::DAY_TYPES[$schedule->day_type] ?? $schedule->day_type,
+                'shift' => $schedule->shift,
+                'shift_label' => RegularWorkSchedule::SHIFTS[$schedule->shift] ?? $schedule->shift,
+                'check_in' => substr((string) $schedule->check_in, 0, 5),
+                'check_out' => substr((string) $schedule->check_out, 0, 5),
+                'check_out_day_offset' => $schedule->check_out_day_offset,
+                'standard_work_hours' => (float) $schedule->standard_work_hours,
+                'expected_punch_count' => $schedule->expected_punch_count,
+                'overtime_starts_at' => $schedule->overtime_starts_at
+                    ? substr($schedule->overtime_starts_at, 0, 5)
+                    : null,
+                'overtime_ends_at' => $schedule->overtime_ends_at
+                    ? substr($schedule->overtime_ends_at, 0, 5)
+                    : null,
+                'breaks' => $schedule->breaks->map(fn ($break): array => [
+                    'sequence' => $break->sequence,
+                    'break_out' => substr((string) $break->break_out, 0, 5),
+                    'break_in' => substr((string) $break->break_in, 0, 5),
+                    'break_out_day_offset' => $break->break_out_day_offset,
+                    'break_in_day_offset' => $break->break_in_day_offset,
+                ])->values()->all(),
                 'notes' => $schedule->notes,
             ]);
         $calendarOverrides = CalendarOverride::query()
@@ -246,9 +316,10 @@ class DeveloperSettingsController extends Controller
             'nationalHolidays' => $nationalHolidays,
             'calendarOverrides' => $calendarOverrides,
             'specialWorkSchedules' => $specialWorkSchedules,
+            'regularWorkSchedules' => $regularWorkSchedules,
             'scheduleGuide' => [
                 'filename' => AttendanceScheduleGuideController::TemplateFilename,
-                'downloadAvailable' => is_file(AttendanceScheduleGuideController::templatePath()),
+                'downloadAvailable' => AttendanceScheduleGuideController::templateAvailable(),
             ],
             'attendanceBulkOptions' => [
                 'companies' => $companyOptions,

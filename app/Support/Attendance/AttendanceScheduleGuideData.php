@@ -4,6 +4,10 @@ namespace App\Support\Attendance;
 
 class AttendanceScheduleGuideData
 {
+    public function __construct(
+        private ?RegularWorkScheduleResolver $regularWorkScheduleResolver = null,
+    ) {}
+
     /**
      * @return list<array{
      *     key: string,
@@ -54,6 +58,26 @@ class AttendanceScheduleGuideData
 
                     if (! is_array($shift)) {
                         continue;
+                    }
+
+                    $regularSchedule = $this->regularWorkScheduleResolver?->findFor(
+                        $profileKey,
+                        $dayKey,
+                        $shiftKey,
+                        now()->toImmutable()->startOfDay(),
+                    );
+
+                    if ($regularSchedule !== null) {
+                        $shift = [
+                            'check_in' => substr((string) $regularSchedule->check_in, 0, 5),
+                            'check_out' => substr((string) $regularSchedule->check_out, 0, 5),
+                            'check_out_day_offset' => $regularSchedule->check_out_day_offset,
+                            'standard_hours' => (float) $regularSchedule->standard_work_hours,
+                            'break_rules' => $regularSchedule->breaks->map(fn ($break): array => [
+                                'out' => substr((string) $break->break_out, 0, 5),
+                                'in' => substr((string) $break->break_in, 0, 5),
+                            ])->values()->all(),
+                        ];
                     }
 
                     $profileShifts[] = [
@@ -126,6 +150,11 @@ class AttendanceScheduleGuideData
                         'title' => 'Waktu istirahat',
                         'value' => 'Sesuai shift',
                         'description' => 'Jam istirahat setiap profile, hari, dan shift dirinci pada pilihan Jadwal Reguler.',
+                    ],
+                    [
+                        'title' => 'Shift istirahat',
+                        'value' => 'Ditentukan first out',
+                        'description' => 'Setiap nomor istirahat adalah shift karyawan yang berbeda, bukan pilihan dua kali istirahat dalam satu hari. First out punch menentukan shift istirahat yang dipakai.',
                     ],
                     [
                         'title' => 'Masuk lebih awal',
@@ -239,8 +268,8 @@ class AttendanceScheduleGuideData
                 'items' => [
                     [
                         'title' => 'Tempat input',
-                        'value' => 'Tab Jadwal Kerja',
-                        'description' => 'Isi bagian Jadwal Perubahan / Ramadan di bagian bawah tab Jadwal Kerja.',
+                        'value' => 'Tab Jadwal Ramadan',
+                        'description' => 'Isi tab Jadwal Ramadan. Jadwal reguler dikelola pada tab dan fitur Developer Settings yang terpisah.',
                     ],
                     [
                         'title' => 'Upload dari aplikasi',

@@ -441,6 +441,61 @@ test('attendance import maps the break pair inside the configured break window',
         ->requires_review->toBeFalse();
 });
 
+test('attendance import maps the new production break shifts', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $production = Department::factory()->create(['name' => 'Production']);
+    $generalWorker = Jabatan::factory()->create(['name' => 'General Worker']);
+    $dayEmployee = Karyawan::factory()->create([
+        'nip' => 6091,
+        'nama' => 'Break Shift One Day',
+        'department_id' => $production->id,
+        'jabatan_id' => $generalWorker->id,
+    ]);
+    $nightEmployee = Karyawan::factory()->create([
+        'nip' => 6092,
+        'nama' => 'Break Shift One Night',
+        'department_id' => $production->id,
+        'jabatan_id' => $generalWorker->id,
+    ]);
+    $file = UploadedFile::fake()->createWithContent(
+        'break-shift-one.xlsx',
+        attendanceImportWorkbook([
+            ['User ID', 'Name', 'Department', '19'],
+            [$dayEmployee->nip, 'Break Shift One Day', 'Production', '8:00 AM'],
+            [null, null, null, '11:00 AM'],
+            [null, null, null, '12:00 PM'],
+            [null, null, null, '5:00 PM'],
+            [$nightEmployee->nip, 'Break Shift One Night', 'Production', '8:00 PM'],
+            [null, null, null, '11:00 PM'],
+            [null, null, null, '12:00 AM+'],
+            [null, null, null, '5:00 AM+'],
+        ], '2026-11-19'),
+    );
+
+    $this->actingAs($admin)
+        ->post(route('admin.attendance.import'), [
+            'attendance_file' => $file,
+        ])
+        ->assertRedirect();
+
+    $records = AttendanceRecord::query()
+        ->whereIn('karyawan_id', [$dayEmployee->id, $nightEmployee->id])
+        ->get()
+        ->keyBy('karyawan_id');
+
+    expect($records[$dayEmployee->id])
+        ->first_out->toBe('11:00:00')
+        ->second_in->toBe('12:00:00')
+        ->worked_hours->toBe('8.0')
+        ->requires_review->toBeFalse()
+        ->and($records[$nightEmployee->id])
+        ->shift->toBe('night')
+        ->first_out->toBe('23:00:00')
+        ->second_in->toBe('00:00:00')
+        ->worked_hours->toBe('8.0')
+        ->requires_review->toBeFalse();
+});
+
 test('attendance import ignores extra punches still inside the break window', function () {
     $admin = User::factory()->create(['role' => 5]);
     $production = Department::factory()->create(['name' => 'Production']);
@@ -1137,7 +1192,7 @@ function attendanceImportWorkbook(
     ?string $periodEnd = null,
 ): string {
     $periodEnd ??= $periodStart;
-    $directory = storage_path('framework/testing');
+    $directory = sys_get_temp_dir();
     File::ensureDirectoryExists($directory);
     $path = $directory.'/attendance-import-'.bin2hex(random_bytes(6)).'.xlsx';
     $archive = new ZipArchive;

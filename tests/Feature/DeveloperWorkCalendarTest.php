@@ -534,6 +534,62 @@ test('attendance schedule resolver prefers the most specific special schedule', 
         ->and($schedule->reviewNotes)->toContain('Menggunakan jadwal khusus: Ramadan Department Produksi.');
 });
 
+test('special schedule stores flexible break shifts and overtime times', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    $department = Department::factory()->create(['name' => 'Production']);
+    $position = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $position->id,
+    ]);
+
+    $this->actingAs($developer)
+        ->post(route('admin.developer-settings.special-work-schedules.store'), [
+            'name' => 'Ramadan Fleksibel',
+            'company_id' => null,
+            'directorate_id' => null,
+            'department_id' => null,
+            'starts_on' => '2027-02-01',
+            'ends_on' => '2027-03-01',
+            'schedule_profile' => 'general',
+            'day_type' => 'sunday_thursday',
+            'shift' => 'day',
+            'check_in' => '08:30',
+            'check_out' => '16:30',
+            'check_out_day_offset' => 0,
+            'standard_work_hours' => 7,
+            'expected_punch_count' => 4,
+            'overtime_starts_at' => '17:00',
+            'overtime_ends_at' => '19:00',
+            'breaks' => [
+                ['break_out' => '11:00', 'break_in' => '12:00'],
+                ['break_out' => '11:30', 'break_in' => '12:30'],
+                ['break_out' => '12:00', 'break_in' => '13:00'],
+            ],
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect();
+
+    $schedule = SpecialWorkSchedule::query()
+        ->where('name', 'Ramadan Fleksibel')
+        ->with('breaks')
+        ->firstOrFail();
+    $resolved = (new AttendanceScheduleResolver(
+        new SpecialWorkScheduleResolver,
+    ))->resolve(
+        $employee,
+        CarbonImmutable::parse('2027-02-02'),
+        CarbonImmutable::parse('2027-02-02 08:25:00'),
+    );
+
+    expect($schedule->breaks)->toHaveCount(3)
+        ->and($schedule->overtime_starts_at)->toBe('17:00:00')
+        ->and($resolved->expectedCheckIn->format('H:i'))->toBe('08:30')
+        ->and($resolved->expectedCheckOut->format('H:i'))->toBe('16:30')
+        ->and($resolved->breakRules)->toHaveCount(3)
+        ->and($resolved->expectedOvertimeStart?->format('H:i'))->toBe('17:00');
+});
+
 test('non developers cannot manage work calendar data', function () {
     $admin = User::factory()->create(['role' => 5]);
 

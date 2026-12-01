@@ -345,6 +345,11 @@ class AttendanceAnomalyScanner
             $schedule,
             $firstOut,
         );
+        $matchedBreak = $this->timeCalculator->matchingBreakRule(
+            $schedule,
+            $firstOut,
+            $secondIn,
+        );
         $secondInLateMinutes = $secondIn !== null && $expectedBreakReturn !== null
             ? max(
                 0,
@@ -412,9 +417,10 @@ class AttendanceAnomalyScanner
         }
 
         if ($schedule->breakWindowStart !== null) {
-            $breakStartsAt = $record->attendance_date->toImmutable()
-                ->startOfDay()
-                ->setTimeFromTimeString($schedule->breakWindowStart);
+            $breakStartsAt = $matchedBreak['out']
+                ?? $record->attendance_date->toImmutable()
+                    ->startOfDay()
+                    ->setTimeFromTimeString($schedule->breakWindowStart);
 
             if ($firstOut !== null && $firstOut->lessThan($breakStartsAt)) {
                 $minutes = (int) round(

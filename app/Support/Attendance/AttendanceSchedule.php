@@ -28,6 +28,8 @@ final readonly class AttendanceSchedule
         public ?string $breakWindowEnd = null,
         public ?string $specialScheduleName = null,
         public array $breakRules = [],
+        public ?CarbonImmutable $expectedOvertimeStart = null,
+        public ?CarbonImmutable $expectedOvertimeEnd = null,
     ) {}
 
     public function shiftLabel(): string

@@ -13,6 +13,7 @@ class AttendanceScheduleResolver
         private ?SpecialWorkScheduleResolver $specialWorkScheduleResolver = null,
         private ?NationalHolidayResolver $nationalHolidayResolver = null,
         private ?CalendarOverrideResolver $calendarOverrideResolver = null,
+        private ?RegularWorkScheduleResolver $regularWorkScheduleResolver = null,
     ) {}
 
     public function resolve(
@@ -33,7 +34,19 @@ class AttendanceScheduleResolver
                 ? 'sunday_thursday'
                 : $this->dayKey($attendanceDate));
         $profileConfig = config("attendance.profiles.{$profile}");
-        $shift = $this->closestShift($profileConfig, $dayKey, $firstPunch);
+        $regularScheduleResolver = $this->regularWorkScheduleResolver
+            ??= new RegularWorkScheduleResolver;
+        $closestRegularSchedule = $regularScheduleResolver->findClosestFor(
+            $profile,
+            $dayKey,
+            $attendanceDate,
+            $firstPunch,
+            $karyawan->company_id,
+            $karyawan->directorate_id,
+            $karyawan->department_id,
+        );
+        $shift = $closestRegularSchedule?->shift
+            ?? $this->closestShift($profileConfig, $dayKey, $firstPunch);
         $shiftConfig = data_get($profileConfig, "days.{$dayKey}.{$shift}");
         $specialSchedule = $this->specialWorkScheduleResolver?->findFor(
             $profile,
@@ -44,13 +57,28 @@ class AttendanceScheduleResolver
             $karyawan->directorate_id,
             $karyawan->department_id,
         );
+        $regularSchedule = $closestRegularSchedule?->shift === $shift
+            ? $closestRegularSchedule
+            : $regularScheduleResolver->findFor(
+                $profile,
+                $dayKey,
+                $shift,
+                $attendanceDate,
+                $karyawan->company_id,
+                $karyawan->directorate_id,
+                $karyawan->department_id,
+            );
 
-        if (! is_array($profileConfig) || (! is_array($shiftConfig) && $specialSchedule === null)) {
+        if (
+            ! is_array($profileConfig)
+            || (! is_array($shiftConfig) && $specialSchedule === null && $regularSchedule === null)
+        ) {
             throw new RuntimeException('Konfigurasi jadwal absensi tidak lengkap.');
         }
 
-        $checkOutDayOffset = $specialSchedule
-            ? $specialSchedule->check_out_day_offset
+        $scheduleSource = $specialSchedule ?? $regularSchedule;
+        $checkOutDayOffset = $scheduleSource
+            ? $scheduleSource->check_out_day_offset
             : (int) ($shiftConfig['check_out_day_offset'] ?? 0);
         $reviewNotes = [];
         $requiresReview = ($profileConfig['requires_review'] ?? false) === true;
@@ -85,21 +113,60 @@ class AttendanceScheduleResolver
         }
 
         $expectedCheckIn = $attendanceDate->setTimeFromTimeString(
-            $specialSchedule?->check_in ?? $shiftConfig['check_in'],
+            $scheduleSource?->check_in ?? $shiftConfig['check_in'],
         );
         $expectedCheckOut = $attendanceDate
             ->addDays($checkOutDayOffset)
-            ->setTimeFromTimeString($specialSchedule?->check_out ?? $shiftConfig['check_out']);
+            ->setTimeFromTimeString($scheduleSource?->check_out ?? $shiftConfig['check_out']);
         $standardWorkHours = (float) (
-            $specialSchedule?->standard_work_hours
+            $scheduleSource?->standard_work_hours
             ?? $shiftConfig['standard_hours']
             ?? 8
         );
         $expectedGrossHours = ($expectedCheckOut->getTimestamp() - $expectedCheckIn->getTimestamp()) / 3600;
-        $breakHours = $specialSchedule === null
+        $breakHours = $scheduleSource === null
             ? (float) ($shiftConfig['break_hours'] ?? max(0, $expectedGrossHours - $standardWorkHours))
             : max(0, $expectedGrossHours - $standardWorkHours);
-        $breakWindow = $shiftConfig['break_window'] ?? null;
+        $specialBreakRules = $specialSchedule?->relationLoaded('breaks')
+            ? $specialSchedule->breaks
+                ->map(fn ($break): array => [
+                    'out' => substr((string) $break->break_out, 0, 5),
+                    'in' => substr((string) $break->break_in, 0, 5),
+                    'out_day_offset' => (int) $break->break_out_day_offset,
+                    'in_day_offset' => (int) $break->break_in_day_offset,
+                ])
+                ->values()
+                ->all()
+            : [];
+        $regularBreakRules = $regularSchedule?->relationLoaded('breaks')
+            ? $regularSchedule->breaks
+                ->map(fn ($break): array => [
+                    'out' => substr((string) $break->break_out, 0, 5),
+                    'in' => substr((string) $break->break_in, 0, 5),
+                    'out_day_offset' => (int) $break->break_out_day_offset,
+                    'in_day_offset' => (int) $break->break_in_day_offset,
+                ])
+                ->values()
+                ->all()
+            : [];
+        $breakRules = $specialBreakRules !== []
+            ? $specialBreakRules
+            : ($regularBreakRules !== []
+                ? $regularBreakRules
+                : (is_array($shiftConfig['break_rules'] ?? null) ? $shiftConfig['break_rules'] : []));
+        $breakWindow = $specialBreakRules !== [] || $regularBreakRules !== []
+            ? $this->breakWindow($expectedCheckIn, $breakRules)
+            : ($shiftConfig['break_window'] ?? null);
+        $expectedOvertimeStart = $this->relativeTime(
+            $attendanceDate,
+            $specialSchedule?->overtime_starts_at ?? $regularSchedule?->overtime_starts_at,
+            $expectedCheckOut,
+        );
+        $expectedOvertimeEnd = $this->relativeTime(
+            $attendanceDate,
+            $specialSchedule?->overtime_ends_at ?? $regularSchedule?->overtime_ends_at,
+            $expectedOvertimeStart ?? $expectedCheckOut,
+        );
 
         return new AttendanceSchedule(
             profile: $profile,
@@ -110,7 +177,7 @@ class AttendanceScheduleResolver
             standardWorkHours: $standardWorkHours,
             isHolidayPay: $isHolidayPay,
             holidayName: $holidayName,
-            expectedPunchCount: $specialSchedule?->expected_punch_count
+            expectedPunchCount: $scheduleSource?->expected_punch_count
                 ?? (int) $profileConfig['expected_punch_count'],
             requiresReview: $requiresReview,
             reviewNotes: $reviewNotes,
@@ -120,10 +187,93 @@ class AttendanceScheduleResolver
             breakWindowStart: is_array($breakWindow) ? ($breakWindow[0] ?? null) : null,
             breakWindowEnd: is_array($breakWindow) ? ($breakWindow[1] ?? null) : null,
             specialScheduleName: $specialSchedule?->name,
-            breakRules: is_array($shiftConfig['break_rules'] ?? null)
-                ? $shiftConfig['break_rules']
-                : [],
+            breakRules: $breakRules,
+            expectedOvertimeStart: $expectedOvertimeStart,
+            expectedOvertimeEnd: $expectedOvertimeEnd,
         );
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $breakRules
+     * @return array{0: string, 1: string}|null
+     */
+    private function breakWindow(
+        CarbonImmutable $expectedCheckIn,
+        array $breakRules,
+    ): ?array {
+        $matcher = new AttendanceBreakRuleMatcher;
+        $schedule = new AttendanceSchedule(
+            profile: 'general',
+            profileLabel: 'Produksi / Umum',
+            shift: 'day',
+            expectedCheckIn: $expectedCheckIn,
+            expectedCheckOut: $expectedCheckIn->addHours(8),
+            standardWorkHours: 8,
+            isHolidayPay: false,
+            holidayName: null,
+            expectedPunchCount: 4,
+            requiresReview: false,
+            breakRules: $breakRules,
+        );
+        $windows = [];
+
+        foreach ($breakRules as $rule) {
+            if (! is_array($rule) || ! isset($rule['out'])) {
+                continue;
+            }
+
+            $matched = $matcher->match($schedule, $this->expectedOutForRule($expectedCheckIn, $rule));
+
+            if ($matched !== null) {
+                $windows[] = $matched;
+            }
+        }
+
+        if ($windows === []) {
+            return null;
+        }
+
+        $start = collect($windows)
+            ->sortBy(fn (array $window): int => $window['out']->getTimestamp())
+            ->first();
+        $end = collect($windows)
+            ->sortByDesc(fn (array $window): int => $window['in']->getTimestamp())
+            ->first();
+
+        return [
+            $start['out']->format('H:i'),
+            $end['in']->format('H:i'),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $rule
+     */
+    private function expectedOutForRule(
+        CarbonImmutable $expectedCheckIn,
+        array $rule,
+    ): CarbonImmutable {
+        $expectedOut = $expectedCheckIn->startOfDay()
+            ->addDays((int) ($rule['out_day_offset'] ?? 0))
+            ->setTimeFromTimeString((string) $rule['out']);
+
+        return $expectedOut->lessThan($expectedCheckIn)
+            ? $expectedOut->addDay()
+            : $expectedOut;
+    }
+
+    private function relativeTime(
+        CarbonImmutable $attendanceDate,
+        ?string $time,
+        CarbonImmutable $notBefore,
+    ): ?CarbonImmutable {
+        if ($time === null || $time === '') {
+            return null;
+        }
+
+        $dateTime = $attendanceDate->setTimeFromTimeString($time);
+
+        return $dateTime->lessThan($notBefore) ? $dateTime->addDay() : $dateTime;
     }
 
     private function closestShift(

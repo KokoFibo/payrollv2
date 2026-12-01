@@ -18,6 +18,7 @@ class SpecialWorkScheduleImportService
     public function __construct(
         private SpecialWorkScheduleWorkbookReader $workbookReader,
         private AttendanceCalendarRecalculator $calendarRecalculator,
+        private WorkScheduleBreakSynchronizer $breakSynchronizer,
     ) {}
 
     /**
@@ -34,7 +35,7 @@ class SpecialWorkScheduleImportService
         }
 
         try {
-            $rows = $this->workbookReader->read($path);
+            $rows = $this->workbookReader->read($path, 'Jadwal Ramadan');
         } catch (Throwable $exception) {
             throw ValidationException::withMessages([
                 'schedule_file' => $exception->getMessage(),
@@ -43,7 +44,7 @@ class SpecialWorkScheduleImportService
 
         $errors = [];
         $preparedSchedules = [];
-        $keys = [];
+        $breaksByKey = [];
 
         foreach ($rows as $row) {
             $rowNumber = $row['row_number'];
@@ -65,8 +66,30 @@ class SpecialWorkScheduleImportService
                     : $row['check_out_day_offset'],
                 'standard_work_hours' => $row['standard_work_hours'],
                 'expected_punch_count' => $row['expected_punch_count'],
+                'overtime_starts_at' => $row['overtime_starts_at'] === ''
+                    ? null
+                    : $row['overtime_starts_at'],
+                'overtime_ends_at' => $row['overtime_ends_at'] === ''
+                    ? null
+                    : $row['overtime_ends_at'],
                 'notes' => $row['notes'] === '' ? null : $row['notes'],
             ];
+
+            if (($row['break_out'] === '') !== ($row['break_in'] === '')) {
+                $errors[] = "Baris {$rowNumber}: jam keluar dan masuk istirahat harus diisi berpasangan.";
+
+                continue;
+            }
+
+            if (
+                ($row['break_out'] !== '' && ! preg_match('/^\d{2}:\d{2}$/', $row['break_out']))
+                || ($row['break_in'] !== '' && ! preg_match('/^\d{2}:\d{2}$/', $row['break_in']))
+            ) {
+                $errors[] = "Baris {$rowNumber}: format jam istirahat harus HH:MM.";
+
+                continue;
+            }
+
             $validator = Validator::make($validated, [
                 'name' => ['required', 'string', 'max:150'],
                 'starts_on' => ['required', 'date'],
@@ -79,6 +102,8 @@ class SpecialWorkScheduleImportService
                 'check_out_day_offset' => ['required', 'integer', 'between:0,2'],
                 'standard_work_hours' => ['required', 'numeric', 'min:0.5', 'max:24'],
                 'expected_punch_count' => ['required', 'integer', 'between:0,6'],
+                'overtime_starts_at' => ['nullable', 'date_format:H:i'],
+                'overtime_ends_at' => ['nullable', 'date_format:H:i'],
                 'notes' => ['nullable', 'string', 'max:1000'],
             ]);
 
@@ -104,14 +129,45 @@ class SpecialWorkScheduleImportService
                 $shift ?? '-',
             ]);
 
-            if (isset($keys[$key])) {
-                $errors[] = "Baris {$rowNumber}: kombinasi periode, profile, tipe hari, dan shift duplikat.";
+            if (isset($preparedSchedules[$key])) {
+                $existingSchedule = $preparedSchedules[$key];
+                $comparableFields = [
+                    'name',
+                    'starts_on',
+                    'ends_on',
+                    'company_id',
+                    'schedule_profile',
+                    'day_type',
+                    'shift',
+                    'check_in',
+                    'check_out',
+                    'check_out_day_offset',
+                    'standard_work_hours',
+                    'expected_punch_count',
+                    'overtime_starts_at',
+                    'overtime_ends_at',
+                ];
 
-                continue;
+                if (collect($comparableFields)->contains(
+                    fn (string $field): bool => (string) $existingSchedule[$field] !== (string) $schedule[$field],
+                )) {
+                    $errors[] = "Baris {$rowNumber}: data jadwal kerja berbeda pada kombinasi periode, profile, tipe hari, dan shift yang sama.";
+
+                    continue;
+                }
             }
 
-            $keys[$key] = true;
-            $preparedSchedules[] = $schedule;
+            $preparedSchedules[$key] = $schedule;
+
+            if ($row['break_out'] !== '' || $row['break_in'] !== '') {
+                $breaksByKey[$key] ??= [];
+                $breaksByKey[$key][] = [
+                    'break_out' => $row['break_out'],
+                    'break_in' => $row['break_in'],
+                    'break_out_day_offset' => 0,
+                    'break_in_day_offset' => 0,
+                ];
+            }
         }
 
         if ($errors !== []) {
@@ -123,8 +179,8 @@ class SpecialWorkScheduleImportService
         $created = 0;
         $updated = 0;
 
-        DB::transaction(function () use ($preparedSchedules, &$created, &$updated): void {
-            foreach ($preparedSchedules as $schedule) {
+        DB::transaction(function () use ($preparedSchedules, $breaksByKey, &$created, &$updated): void {
+            foreach ($preparedSchedules as $key => $schedule) {
                 $specialSchedule = SpecialWorkSchedule::query()->updateOrCreate(
                     [
                         'name' => $schedule['name'],
@@ -143,9 +199,12 @@ class SpecialWorkScheduleImportService
                         'check_out_day_offset' => $schedule['check_out_day_offset'],
                         'standard_work_hours' => $schedule['standard_work_hours'],
                         'expected_punch_count' => $schedule['expected_punch_count'],
+                        'overtime_starts_at' => $schedule['overtime_starts_at'],
+                        'overtime_ends_at' => $schedule['overtime_ends_at'],
                         'notes' => $schedule['notes'],
                     ],
                 );
+                $this->breakSynchronizer->sync($specialSchedule, $breaksByKey[$key] ?? []);
 
                 if ($specialSchedule->wasRecentlyCreated) {
                     $created++;

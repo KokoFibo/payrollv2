@@ -38,10 +38,24 @@ class AttendanceLatenessCalculator
             $toleranceMinutes,
         );
         $firstOutEarlyMinutes = $this->outEarlyMinutes($schedule, $firstOut);
-        $expectedBreakReturn = $this->timeCalculator->expectedBreakReturnTime(
+        $matchedBreak = $this->timeCalculator->matchingBreakRule(
             $schedule,
             $firstOut,
+            $secondIn,
         );
+        $expectedBreakReturn = $matchedBreak['in']
+            ?? $this->timeCalculator->expectedBreakReturnTime(
+                $schedule,
+                $firstOut,
+            );
+        $firstOutEarlyMinutes = $matchedBreak === null
+            ? $firstOutEarlyMinutes
+            : max(
+                0,
+                (int) round(
+                    ($matchedBreak['out']->getTimestamp() - $firstOut->getTimestamp()) / 60,
+                ),
+            );
         $secondInMinutes = $this->toleratedLateMinutes(
             $expectedBreakReturn,
             $secondIn,
