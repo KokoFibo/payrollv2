@@ -257,6 +257,121 @@ test('inline attendance records a night allowance only after night work is calcu
     ], 'night', 0],
 ]);
 
+test('general employee with only entry and midday exit gets half-day hours without lateness', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Production']);
+    $jabatan = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-19',
+            'status' => 'present',
+            'first_in' => '07:45',
+            'first_out' => null,
+            'second_in' => null,
+            'second_out' => '12:45',
+            'overtime_in' => null,
+            'overtime_out' => null,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->whereDate('attendance_date', '2026-11-19')
+        ->firstOrFail();
+
+    expect($record)
+        ->status->toBe('present')
+        ->worked_hours->toBe('4.0')
+        ->worked_days->toBe('0.5')
+        ->late_minutes->toBe(0)
+        ->late_penalty_hours->toBeNull()
+        ->early_leave_minutes->toBe(0)
+        ->requires_review->toBeFalse()
+        ->comparison_notes->toContain('Kerja setengah hari');
+});
+
+test('qc aging ignores lateness and uses maximum work hours without overtime', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Quality']);
+    $jabatan = Jabatan::factory()->create(['name' => 'QC Aging']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-19',
+            'status' => 'present',
+            'first_in' => '09:00',
+            'first_out' => '11:30',
+            'second_in' => '12:30',
+            'second_out' => '14:30',
+            'overtime_in' => null,
+            'overtime_out' => null,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->whereDate('attendance_date', '2026-11-19')
+        ->firstOrFail();
+
+    expect($record)
+        ->schedule_profile->toBe('qc_aging')
+        ->status->toBe('present')
+        ->worked_hours->toBe('8.0')
+        ->overtime_hours->toBe('0.0')
+        ->late_minutes->toBe(0)
+        ->late_penalty_hours->toBeNull()
+        ->early_leave_minutes->toBe(0);
+});
+
+test('late night shift does not receive the extra one-hour allowance', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Production']);
+    $jabatan = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-19',
+            'status' => 'present',
+            'first_in' => '20:10',
+            'first_out' => '23:00',
+            'second_in' => '00:00',
+            'second_out' => '05:00',
+            'overtime_in' => null,
+            'overtime_out' => null,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->whereDate('attendance_date', '2026-11-19')
+        ->firstOrFail();
+
+    expect($record)
+        ->shift->toBe('night')
+        ->status->toBe('late')
+        ->late_minutes->toBe(10)
+        ->late_penalty_hours->toBe(1)
+        ->worked_hours->toBe('7.0')
+        ->night_shift_allowance->toBe('0.0')
+        ->comparison_notes->toContain('Allowance shift malam tidak diberikan karena ada keterlambatan.');
+});
+
 test('security checkout before schedule is counted as a normal full shift', function (
     string $date,
     string $firstIn,

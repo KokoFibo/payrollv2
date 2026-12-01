@@ -20,6 +20,22 @@ it('starts regular work at the scheduled time when the employee arrives early', 
         ->overtime_hours->toBe(0.0);
 });
 
+it('counts a general half-day from entry to midday exit after the standard break', function () {
+    $result = (new AttendanceTimeCalculator)->calculate(
+        attendanceTimeSchedule('2026-11-19', breakHours: 1),
+        [
+            attendancePunch('2026-11-19 07:45:00'),
+            null,
+            null,
+            attendancePunch('2026-11-19 12:45:00'),
+        ],
+    );
+
+    expect($result['worked_hours'])->toBe(4.0)
+        ->and($result['overtime_hours'])->toBe(0.0)
+        ->and($result['is_half_day'])->toBeTrue();
+});
+
 it('counts overtime from the first complete half hour after the regular shift', function (string $checkOut, float $overtime) {
     $result = (new AttendanceTimeCalculator)->calculate(
         attendanceTimeSchedule('2026-11-19'),
@@ -408,6 +424,7 @@ function attendanceTimeSchedule(
     string $date,
     float $standardHours = 8,
     bool $holidayPay = false,
+    float $breakHours = 0,
 ): AttendanceSchedule {
     $attendanceDate = CarbonImmutable::parse($date);
 
@@ -422,6 +439,7 @@ function attendanceTimeSchedule(
         holidayName: $holidayPay ? 'Hari Libur' : null,
         expectedPunchCount: 4,
         requiresReview: false,
+        breakHours: $breakHours,
     );
 }
 

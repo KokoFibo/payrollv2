@@ -330,7 +330,7 @@ class AttendanceAnomalyScanner
             ),
         );
 
-        if ($firstInLateMinutes > $toleranceMinutes) {
+        if ($schedule->profile !== 'qc_aging' && $firstInLateMinutes > $toleranceMinutes) {
             $push(
                 'FIRST_IN_LATE',
                 'schedule',
@@ -359,7 +359,7 @@ class AttendanceAnomalyScanner
             )
             : 0;
 
-        if ($secondInLateMinutes > $toleranceMinutes) {
+        if ($schedule->profile !== 'qc_aging' && $secondInLateMinutes > $toleranceMinutes) {
             $push(
                 'SECOND_IN_LATE',
                 'schedule',
@@ -422,7 +422,11 @@ class AttendanceAnomalyScanner
                     ->startOfDay()
                     ->setTimeFromTimeString($schedule->breakWindowStart);
 
-            if ($firstOut !== null && $firstOut->lessThan($breakStartsAt)) {
+            if (
+                $schedule->profile !== 'qc_aging'
+                && $firstOut !== null
+                && $firstOut->lessThan($breakStartsAt)
+            ) {
                 $minutes = (int) round(
                     ($breakStartsAt->getTimestamp() - $firstOut->getTimestamp()) / 60,
                 );
@@ -437,7 +441,8 @@ class AttendanceAnomalyScanner
             }
 
             if (
-                $secondIn !== null
+                $schedule->profile !== 'qc_aging'
+                && $secondIn !== null
                 && ! $this->isWithinTimeWindow(
                     $secondIn,
                     $schedule->breakWindowStart,
@@ -480,7 +485,10 @@ class AttendanceAnomalyScanner
             $checkoutTolerance = (int) config('attendance.anomaly_scan.checkout_proximity_minutes', 30);
             $maximumCheckoutDelay = (int) round($options['overtime_threshold_hours'] * 60);
 
-            if ($schedule->profile !== 'security' && $checkoutDifference < -$checkoutTolerance) {
+            if (
+                ! in_array($schedule->profile, ['security', 'qc_aging'], true)
+                && $checkoutDifference < -$checkoutTolerance
+            ) {
                 $push(
                     'SECOND_OUT_FAR_FROM_CHECKOUT',
                     'work_hours',
