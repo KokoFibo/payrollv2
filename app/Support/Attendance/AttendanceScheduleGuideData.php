@@ -208,8 +208,8 @@ class AttendanceScheduleGuideData
                     ],
                     [
                         'title' => 'QC Aging',
-                        'value' => 'Semua diperhitungkan',
-                        'description' => 'Keterlambatan masuk, kembali dari istirahat, dan pulang awal Sabtu diperhitungkan sebagai denda.',
+                        'value' => 'Berdasarkan second out',
+                        'description' => 'Minggu-Jumat: denda keterlambatan hanya berlaku jika second out sebelum 16:00. Sabtu tetap menghitung denda keterlambatan dan pulang awal.',
                     ],
                 ],
             ],
@@ -223,13 +223,18 @@ class AttendanceScheduleGuideData
                     ],
                     [
                         'title' => 'QC Aging Minggu-Jumat',
-                        'value' => 'Second out 16:00-16:30',
-                        'description' => 'Jam kerja 6 jam dan OT 2 jam untuk contoh OT 3 jam. Tanpa pasangan OT, jam kerja 7 jam. Second out 16:31 atau lebih dihitung 8 jam.',
+                        'value' => 'Second out 16:00-16:29',
+                        'description' => 'Jam kerja 8 jam dan OT dikurangi 1 jam. Second out 16:30 atau lebih memakai 8 jam kerja tanpa pengurangan OT.',
                     ],
                     [
                         'title' => 'QC Aging overtime normal',
                         'value' => 'Pagi 18:00 / Malam 05:00',
-                        'description' => 'Di luar periode khusus second out, OT dengan pasangan pagi mulai 18:00. Tanpa pasangan mulai 17:00. Shift malam mulai 05:00.',
+                        'description' => 'OT pagi dengan pasangan mulai 18:00. Shift malam mengikuti OT in yang dibulatkan ke slot 30 menit berikutnya, misalnya 05:56 menjadi 06:00. Tanpa pasangan OT, shift malam mulai 05:00.',
+                    ],
+                    [
+                        'title' => 'QC Aging Minggu-Jumat malam',
+                        'value' => 'Second out 04:00-04:29',
+                        'description' => 'Jam kerja 8 jam dan OT dikurangi 1 jam. Second out 04:30 atau lebih memakai 8 jam kerja tanpa pengurangan OT. Denda berlaku jika second out sebelum 04:00. Bonus malam tidak diberikan jika pulang sebelum 05:00.',
                     ],
                     [
                         'title' => 'QC Aging Sabtu',
@@ -374,8 +379,8 @@ class AttendanceScheduleGuideData
             }
 
             return $shift === 'day'
-                ? '08:00-17:00. Second out 16:00-16:30 memakai aturan khusus. OT normal mulai 18:00.'
-                : '20:00-05:00. OT mulai 05:00 dan bonus malam tidak berlaku jika pulang sebelum 05:00.';
+                ? '08:00-17:00. Second out 16:00-16:29 memotong OT 1 jam. Mulai 16:30 jam kerja 8 jam dan OT tetap.'
+                : '20:00-05:00. SO 04:00-04:29 memotong OT 1 jam. Mulai 04:30 OT tetap. OT in dibulatkan ke slot 30 menit berikutnya. Bonus malam tidak diberikan jika pulang sebelum 05:00.';
         }
 
         return 'Lembur dihitung setelah jam pulang.';

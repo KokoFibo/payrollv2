@@ -174,7 +174,7 @@ it('uses the QC aging overtime start regardless of overtime in', function (
         ],
         1.5,
     ],
-    'night with overtime pair starts at 05' => [
+    'night with overtime pair uses rounded overtime in' => [
         'night',
         '2026-11-19 20:00:00',
         '2026-11-20 05:00:00',
@@ -186,7 +186,7 @@ it('uses the QC aging overtime start regardless of overtime in', function (
             '2026-11-20 06:00:00',
             '2026-11-20 07:30:00',
         ],
-        2.5,
+        1.5,
     ],
     'night without overtime pair starts at 05' => [
         'night',
@@ -200,6 +200,70 @@ it('uses the QC aging overtime start regardless of overtime in', function (
         ],
         1.5,
     ],
+]);
+
+it('rounds the QC aging night overtime start from 05:56 to 06:00', function () {
+    $schedule = new AttendanceSchedule(
+        profile: 'qc_aging',
+        profileLabel: 'QC Aging',
+        shift: 'night',
+        expectedCheckIn: CarbonImmutable::parse('2026-11-19 20:00:00'),
+        expectedCheckOut: CarbonImmutable::parse('2026-11-20 05:00:00'),
+        standardWorkHours: 8,
+        isHolidayPay: false,
+        holidayName: null,
+        expectedPunchCount: 4,
+        requiresReview: false,
+    );
+    $result = (new AttendanceTimeCalculator)->calculate(
+        $schedule,
+        [
+            attendancePunch('2026-11-19 20:00:00'),
+            attendancePunch('2026-11-19 23:30:00'),
+            attendancePunch('2026-11-20 00:30:00'),
+            attendancePunch('2026-11-20 05:00:00'),
+            attendancePunch('2026-11-20 05:56:00'),
+            attendancePunch('2026-11-20 08:21:00'),
+        ],
+    );
+
+    expect($result['overtime_hours'])->toBe(2.0)
+        ->and($result['night_shift_allowance'])->toBe(1.0);
+});
+
+it('applies the QC aging night second out band rules', function (
+    string $secondOut,
+    float $expectedOvertimeHours,
+) {
+    $schedule = new AttendanceSchedule(
+        profile: 'qc_aging',
+        profileLabel: 'QC Aging',
+        shift: 'night',
+        expectedCheckIn: CarbonImmutable::parse('2026-11-19 20:00:00'),
+        expectedCheckOut: CarbonImmutable::parse('2026-11-20 05:00:00'),
+        standardWorkHours: 8,
+        isHolidayPay: false,
+        holidayName: null,
+        expectedPunchCount: 4,
+        requiresReview: false,
+    );
+    $result = (new AttendanceTimeCalculator)->calculate(
+        $schedule,
+        [
+            attendancePunch('2026-11-19 20:00:00'),
+            attendancePunch('2026-11-19 23:30:00'),
+            attendancePunch('2026-11-20 00:30:00'),
+            attendancePunch("2026-11-20 {$secondOut}"),
+            attendancePunch('2026-11-20 05:56:00'),
+            attendancePunch('2026-11-20 08:21:00'),
+        ],
+    );
+
+    expect($result['worked_hours'])->toBe(8.0)
+        ->and($result['overtime_hours'])->toBe($expectedOvertimeHours);
+})->with([
+    '04:29 subtracts one overtime hour' => ['04:29:00', 1.0],
+    '04:30 does not subtract overtime' => ['04:30:00', 2.0],
 ]);
 
 it('applies the QC aging second out band rules', function (
@@ -238,8 +302,9 @@ it('applies the QC aging second out band rules', function (
         ->and($result['overtime_hours'])->toBe($expectedOvertimeHours);
 })->with([
     'before 16 uses elapsed work' => ['15:30:00', null, null, 6.5, 0.0],
-    '16:30 with overtime pair uses option B' => ['16:30:00', '16:59:00', '20:00:00', 6.0, 2.0],
-    '16:30 without overtime pair uses seven hours' => ['16:30:00', null, null, 7.0, 0.0],
+    '16:00 band with overtime pair subtracts one overtime hour' => ['16:01:00', '16:56:00', '20:21:00', 8.0, 2.0],
+    '16:30 with overtime pair does not subtract overtime' => ['16:30:00', '16:59:00', '20:00:00', 8.0, 2.0],
+    '16:30 without overtime pair uses eight hours' => ['16:30:00', null, null, 8.0, 0.0],
     '16:31 uses full regular hours' => ['16:31:00', null, null, 8.0, 0.0],
 ]);
 

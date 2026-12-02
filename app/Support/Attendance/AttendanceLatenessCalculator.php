@@ -46,6 +46,26 @@ class AttendanceLatenessCalculator
             ];
         }
 
+        if ($schedule->profile === 'qc_aging' && ! $schedule->expectedCheckIn->isSaturday()) {
+            $attendanceCutoff = $schedule->shift === 'night'
+                ? $schedule->expectedCheckOut->startOfDay()->setTime(4, 0)
+                : $schedule->expectedCheckIn->startOfDay()->setTime(16, 0);
+
+            if ($secondOut === null || ! $secondOut->lessThan($attendanceCutoff)) {
+                return [
+                    'tolerance_minutes' => $this->policySettings->toleranceMinutes(),
+                    'first_in_minutes' => 0,
+                    'first_out_early_minutes' => 0,
+                    'second_in_minutes' => 0,
+                    'second_out_early_minutes' => 0,
+                    'total_minutes' => 0,
+                    'penalty_hours' => 0,
+                    'is_late' => false,
+                    'notes' => [],
+                ];
+            }
+        }
+
         $toleranceMinutes = $this->policySettings->toleranceMinutes();
         $firstInMinutes = $this->toleratedLateMinutes(
             $schedule->expectedCheckIn,
@@ -81,6 +101,7 @@ class AttendanceLatenessCalculator
             || (
                 $schedule->profile === 'qc_aging'
                 && ! $schedule->expectedCheckIn->isSaturday()
+                && $schedule->shift === 'day'
             )
         )
             ? 0
