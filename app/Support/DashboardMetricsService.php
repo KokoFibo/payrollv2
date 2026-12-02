@@ -260,11 +260,11 @@ class DashboardMetricsService
 
                     if (
                         $employee->nama_bank === 'BRI'
-                        && preg_match('/^\d{16}$/', $account) !== 1
+                        && preg_match('/^\d{15}$/', $account) !== 1
                     ) {
                         $issues[] = [
                             'code' => 'invalid_bri',
-                            'label' => 'Rekening BRI bukan 16 digit',
+                            'label' => 'Rekening BRI bukan 15 digit',
                         ];
                         $invalidBriCount++;
                     }

@@ -52,6 +52,7 @@ function display(value) {
                                 <div><dt class="text-xs text-slate-400">Agama</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(applicant.agama) }}</dd></div>
                                 <div><dt class="text-xs text-slate-400">Etnis</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(applicant.etnis) }}</dd></div>
                                 <div><dt class="text-xs text-slate-400">PTKP</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(applicant.ptkp) }}</dd></div>
+                                <div><dt class="text-xs text-slate-400">Nomor NPWP</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(applicant.no_npwp) }}</dd></div>
                             </dl>
                         </template>
                     </Card>

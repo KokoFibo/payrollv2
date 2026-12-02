@@ -123,7 +123,7 @@ class ApplicantController extends Controller
                 ...$applicant->only([
                     'id', 'applicant_id', 'nama', 'email', 'hp', 'telp',
                     'tempat_lahir', 'gender', 'status_pernikahan', 'golongan_darah',
-                    'agama', 'etnis', 'ptkp', 'nama_contact_darurat',
+                    'agama', 'etnis', 'ptkp', 'no_npwp', 'nama_contact_darurat',
                     'contact_darurat_1', 'hubungan_1', 'nama_contact_darurat_2',
                     'contact_darurat_2', 'hubungan_2', 'jenis_identitas',
                     'no_identitas', 'alamat_identitas', 'alamat_tinggal_sekarang',

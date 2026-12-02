@@ -67,8 +67,9 @@ test('accepting applicant creates employee without company and copies files', fu
         'jenis_identitas' => 'Passport',
         'no_identitas' => 'A1234567',
         'etnis' => 'Jawa',
+        'no_npwp' => '0123456789012345',
         'nama_bank' => 'BRI',
-        'nomor_rekening' => '0012345678901234',
+        'nomor_rekening' => '001234567890123',
     ]);
 
     Storage::disk('applicant_s3')->put(
@@ -96,8 +97,9 @@ test('accepting applicant creates employee without company and copies files', fu
 
     expect($employee->nama)->toBe('Accepted Candidate')
         ->and($employee->email)->toBe('accepted@example.com')
+        ->and($employee->no_npwp)->toBe('0123456789012345')
         ->and($employee->nama_bank)->toBe('BRI')
-        ->and($employee->nomor_rekening)->toBe('0012345678901234')
+        ->and($employee->nomor_rekening)->toBe('001234567890123')
         ->and($employee->id_file_karyawan)->toBe($applicant->applicant_id)
         ->and($employee->tanggal_bergabung?->toDateString())->toBe('2026-11-28')
         ->and($employee->jenis_identitas)->toBe('Paspor')
@@ -116,12 +118,14 @@ test('accepting applicant creates employee without company and copies files', fu
     $rawEmployee = DB::table('karyawans')->where('id', $employee->id)->first();
 
     expect($rawApplicant->no_identitas)->toBe('A1234567')
+        ->and($rawApplicant->no_npwp)->toBe('0123456789012345')
         ->and($rawApplicant->nama_bank)->toBe('BRI')
-        ->and($rawApplicant->nomor_rekening)->toBe('0012345678901234');
+        ->and($rawApplicant->nomor_rekening)->toBe('001234567890123');
 
     expect($rawEmployee->nama_bank)->toBe('BRI')
-        ->and($rawEmployee->nomor_rekening)->toBe('0012345678901234')
-        ->and($rawEmployee->nomor_rekening_hash)->toBe(karyawan_blind_index('0012345678901234'))
+        ->and($rawEmployee->nomor_rekening)->toBe('001234567890123')
+        ->and($rawEmployee->nomor_rekening_hash)->toBe(karyawan_blind_index('001234567890123'))
+        ->and($rawEmployee->no_npwp)->toBe('0123456789012345')
         ->and($rawEmployee->no_identitas_hash)->toBe(karyawan_blind_index('A1234567'));
 
     $this->actingAs(User::factory()->create(['role' => 6]))
@@ -365,6 +369,7 @@ function prepareApplicantDatabase(): void
         $table->text('nomor_rekening')->nullable();
         $table->date('tgl_lahir')->nullable();
         $table->string('ptkp')->nullable();
+        $table->string('no_npwp', 16)->nullable();
         $table->integer('status')->default(0);
         $table->string('recruitment_status', 30)->default('applied')->index();
         $table->string('pendidikan')->nullable();

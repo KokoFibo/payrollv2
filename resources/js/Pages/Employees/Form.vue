@@ -99,14 +99,31 @@ const baseSalaryField = computed(() => (
 ));
 
 const isBriBank = computed(() => form.nama_bank === "BRI");
+const isKtpIdentity = computed(() => form.jenis_identitas === "KTP");
+
+function normalizeIdentityNumber(event) {
+    if (!isKtpIdentity.value) {
+        return;
+    }
+
+    const digits = String(event.target.value ?? "").replace(/\D/g, "").slice(0, 16);
+    form.no_identitas = digits;
+    event.target.value = digits;
+}
 
 function normalizeBankAccount(event) {
     if (!isBriBank.value) {
         return;
     }
 
-    const digits = String(event.target.value ?? "").replace(/\D/g, "").slice(0, 16);
+    const digits = String(event.target.value ?? "").replace(/\D/g, "").slice(0, 15);
     form.nomor_rekening = digits;
+    event.target.value = digits;
+}
+
+function normalizeNpwp(event) {
+    const digits = String(event.target.value ?? "").replace(/\D/g, "").slice(0, 16);
+    form.no_npwp = digits;
     event.target.value = digits;
 }
 
@@ -336,8 +353,20 @@ function canEditPayrollField(field) {
                             <FormField label="Jenis Identitas" :error="form.errors.jenis_identitas" required>
                                 <Select v-model="form.jenis_identitas" :options="options.identityTypes" option-label="label" option-value="value" class="w-full" />
                             </FormField>
-                            <FormField label="Nomor Identitas" :error="form.errors.no_identitas" required>
-                                <InputText v-model="form.no_identitas" placeholder="Nomor KTP / SIM / Paspor" class="w-full" />
+                            <FormField
+                                label="Nomor Identitas"
+                                :error="form.errors.no_identitas"
+                                :hint="isKtpIdentity ? 'KTP harus tepat 16 digit angka.' : 'SIM/Paspor mengikuti format dokumen.'"
+                                required
+                            >
+                                <InputText
+                                    v-model="form.no_identitas"
+                                    :inputmode="isKtpIdentity ? 'numeric' : 'text'"
+                                    :maxlength="isKtpIdentity ? 16 : 50"
+                                    placeholder="Nomor KTP / SIM / Paspor"
+                                    class="w-full"
+                                    @input="normalizeIdentityNumber"
+                                />
                             </FormField>
                             <FormField label="Alamat Sesuai Identitas" :error="form.errors.alamat_identitas" required>
                                 <Textarea v-model="form.alamat_identitas" rows="4" placeholder="Alamat pada dokumen identitas" class="w-full" />
@@ -387,12 +416,12 @@ function canEditPayrollField(field) {
                             <FormField
                                 label="Nomor Rekening"
                                 :error="form.errors.nomor_rekening"
-                                :hint="isBriBank ? 'Nomor rekening BRI harus tepat 16 digit angka jika diisi.' : ''"
+                                :hint="isBriBank ? 'Nomor rekening BRI harus tepat 15 digit angka jika diisi.' : ''"
                             >
                                 <InputText
                                     v-model="form.nomor_rekening"
                                     :inputmode="isBriBank ? 'numeric' : 'text'"
-                                    :maxlength="isBriBank ? 16 : 30"
+                                    :maxlength="isBriBank ? 15 : 30"
                                     placeholder="Nomor rekening"
                                     class="w-full"
                                     @input="normalizeBankAccount"
@@ -479,8 +508,15 @@ function canEditPayrollField(field) {
                                     <FormField label="Gaji Shift Malam Satpam" :error="form.errors.gaji_shift_malam_satpam">
                                         <InputNumber v-model="form.gaji_shift_malam_satpam" mode="currency" currency="IDR" locale="id-ID" :min="0" class="w-full" input-class="w-full" />
                                     </FormField>
-                                    <FormField label="Nomor NPWP" :error="form.errors.no_npwp">
-                                        <InputText v-model="form.no_npwp" placeholder="Nomor NPWP" class="w-full" />
+                                    <FormField label="Nomor NPWP" :error="form.errors.no_npwp" hint="Opsional. Jika diisi, harus tepat 16 digit angka.">
+                                        <InputText
+                                            v-model="form.no_npwp"
+                                            inputmode="numeric"
+                                            maxlength="16"
+                                            placeholder="Nomor NPWP"
+                                            class="w-full"
+                                            @input="normalizeNpwp"
+                                        />
                                     </FormField>
                                     <FormField label="PTKP" :error="form.errors.ptkp">
                                         <Select v-model="form.ptkp" :options="options.ptkp" option-label="label" option-value="value" placeholder="Pilih PTKP" show-clear class="w-full" />

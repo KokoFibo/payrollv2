@@ -426,7 +426,7 @@ function formatDate(value) {
                             <p class="mt-2 text-3xl font-extrabold text-amber-800 dark:text-amber-200">{{ bankAccountAudit.duplicate_employee_count }}</p>
                         </div>
                         <div class="rounded-2xl border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-500/20 dark:bg-sky-500/5">
-                            <p class="text-xs font-semibold uppercase tracking-[0.08em] text-sky-700 dark:text-sky-300">BRI bukan 16 digit</p>
+                            <p class="text-xs font-semibold uppercase tracking-[0.08em] text-sky-700 dark:text-sky-300">BRI bukan 15 digit</p>
                             <p class="mt-2 text-3xl font-extrabold text-sky-800 dark:text-sky-200">{{ bankAccountAudit.invalid_bri_count }}</p>
                         </div>
                     </div>
@@ -441,7 +441,7 @@ function formatDate(value) {
                         <template #empty>
                             <EmptyState
                                 title="Nomor rekening sudah lengkap"
-                                description="Tidak ada nomor rekening kosong, duplikat, atau BRI yang tidak berisi 16 digit."
+                                description="Tidak ada nomor rekening kosong, duplikat, atau BRI yang tidak berisi 15 digit."
                                 icon="pi pi-check-circle"
                             />
                         </template>

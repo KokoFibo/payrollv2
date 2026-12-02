@@ -84,7 +84,7 @@ function validEmployeePayload(array $overrides = []): array
         'potongan_jkk' => false,
         'potongan_jkm' => false,
         'potongan_kesehatan' => true,
-        'no_npwp' => '123456789',
+        'no_npwp' => '0123456789012345',
         'ptkp' => 'K1',
         'nama_contact_darurat' => 'Ibu Budi',
         'nama_contact_darurat_2' => 'Saudara Budi',
@@ -224,7 +224,7 @@ test('an admin can create and update an employee', function () {
 
     expect($rawKaryawan->no_identitas)->toBe('3273010505950001')
         ->and($rawKaryawan->nomor_rekening)->toBe('1234567890')
-        ->and($rawKaryawan->no_npwp)->toBe('123456789')
+        ->and($rawKaryawan->no_npwp)->toBe('0123456789012345')
         ->and($rawKaryawan->no_identitas_hash)->toBe(karyawan_blind_index('3273010505950001'))
         ->and($rawKaryawan->nomor_rekening_hash)->toBe(karyawan_blind_index('1234567890'));
 
@@ -239,6 +239,7 @@ test('an admin can create and update an employee', function () {
     $payload['gaji_pokok'] = 6_000_000;
     $payload['status_pernikahan'] = 'Kawin';
     $payload['metode_penggajian'] = PayrollMethod::Hourly->value;
+    $payload['no_npwp'] = '1123456789012345';
 
     $this->actingAs($admin)
         ->put(route('admin.employees.update', $karyawan), $payload)
@@ -247,7 +248,8 @@ test('an admin can create and update an employee', function () {
     expect($karyawan->refresh()->nama)->toBe('Budi Santoso Updated')
         ->and($karyawan->gaji_pokok)->toBe(6_000_000)
         ->and($karyawan->metode_penggajian)->toBe(PayrollMethod::Hourly)
-        ->and($karyawan->status_pernikahan)->toBe('Kawin');
+        ->and($karyawan->status_pernikahan)->toBe('Kawin')
+        ->and($karyawan->no_npwp)->toBe('1123456789012345');
 });
 
 test('an admin can delete an employee', function () {
@@ -316,6 +318,110 @@ test('employee validation rejects unavailable reference values', function () {
         ->assertSessionHasErrors(['etnis_id', 'pendidikan', 'ptkp', 'metode_penggajian']);
 });
 
+test('employee KTP must contain exactly sixteen digits on create', function (string $identityNumber) {
+    $admin = User::factory()->create(['role' => 5]);
+
+    $this->actingAs($admin)
+        ->from(route('admin.employees.create'))
+        ->post('/admin/employees', validEmployeePayload([
+            'jenis_identitas' => 'KTP',
+            'no_identitas' => $identityNumber,
+        ]))
+        ->assertSessionHasErrors([
+            'no_identitas' => 'Nomor KTP harus tepat 16 digit angka.',
+        ]);
+
+    expect(Karyawan::withoutGlobalScopes()->count())->toBe(0);
+})->with([
+    'fifteen digits' => ['327301050595000'],
+    'seventeen digits' => ['32730105059500012'],
+    'non numeric' => ['327301050595000A'],
+]);
+
+test('employee KTP must contain exactly sixteen digits on update', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $karyawan = Karyawan::factory()->create([
+        'jenis_identitas' => 'KTP',
+        'no_identitas' => '3273010505950001',
+    ]);
+
+    $this->actingAs($admin)
+        ->from(route('admin.employees.edit', $karyawan))
+        ->put(route('admin.employees.update', $karyawan), validEmployeePayload([
+            'jenis_identitas' => 'KTP',
+            'no_identitas' => '327301050595000',
+        ]))
+        ->assertSessionHasErrors([
+            'no_identitas' => 'Nomor KTP harus tepat 16 digit angka.',
+        ]);
+
+    expect($karyawan->refresh()->no_identitas)->toBe('3273010505950001');
+});
+
+test('employee passport number remains alphanumeric', function () {
+    $admin = User::factory()->create(['role' => 5]);
+
+    $this->actingAs($admin)
+        ->post('/admin/employees', validEmployeePayload([
+            'jenis_identitas' => 'Paspor',
+            'no_identitas' => 'A1234567',
+        ]))
+        ->assertRedirect(route('admin.employees.index'))
+        ->assertSessionHasNoErrors();
+
+    expect(Karyawan::withoutGlobalScopes()->value('no_identitas'))->toBe('A1234567');
+});
+
+test('employee NPWP must contain exactly sixteen digits on create', function (string $npwp) {
+    $admin = User::factory()->create(['role' => 5]);
+
+    $this->actingAs($admin)
+        ->from(route('admin.employees.create'))
+        ->post('/admin/employees', validEmployeePayload([
+            'no_npwp' => $npwp,
+        ]))
+        ->assertSessionHasErrors([
+            'no_npwp' => 'Nomor NPWP harus tepat 16 digit angka.',
+        ]);
+
+    expect(Karyawan::withoutGlobalScopes()->count())->toBe(0);
+})->with([
+    'fifteen digits' => ['123456789012345'],
+    'seventeen digits' => ['12345678901234567'],
+    'non numeric' => ['12345678901234AB'],
+]);
+
+test('employee NPWP remains optional on create', function () {
+    $admin = User::factory()->create(['role' => 5]);
+
+    $this->actingAs($admin)
+        ->post('/admin/employees', validEmployeePayload([
+            'no_npwp' => null,
+        ]))
+        ->assertRedirect(route('admin.employees.index'))
+        ->assertSessionHasNoErrors();
+
+    expect(Karyawan::withoutGlobalScopes()->value('no_npwp'))->toBeNull();
+});
+
+test('employee NPWP must contain exactly sixteen digits on update', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $karyawan = Karyawan::factory()->create([
+        'no_npwp' => '0123456789012345',
+    ]);
+
+    $this->actingAs($admin)
+        ->from(route('admin.employees.edit', $karyawan))
+        ->put(route('admin.employees.update', $karyawan), validEmployeePayload([
+            'no_npwp' => '123456789012345',
+        ]))
+        ->assertSessionHasErrors([
+            'no_npwp' => 'Nomor NPWP harus tepat 16 digit angka.',
+        ]);
+
+    expect($karyawan->refresh()->no_npwp)->toBe('0123456789012345');
+});
+
 test('employee bank account must remain unique through the blind index', function () {
     $admin = User::factory()->create(['role' => 5]);
     Karyawan::factory()->create(['nomor_rekening' => '1234567890']);
@@ -329,7 +435,7 @@ test('employee bank account must remain unique through the blind index', functio
         ->assertSessionHasErrors('nomor_rekening');
 });
 
-test('employee BRI account must contain exactly sixteen digits', function (string $account) {
+test('employee BRI account must contain exactly fifteen digits', function (string $account) {
     $admin = User::factory()->create(['role' => 5]);
 
     $this->actingAs($admin)
@@ -339,17 +445,17 @@ test('employee BRI account must contain exactly sixteen digits', function (strin
             'nomor_rekening' => $account,
         ]))
         ->assertSessionHasErrors([
-            'nomor_rekening' => 'Nomor rekening BRI harus tepat 16 digit angka.',
+            'nomor_rekening' => 'Nomor rekening BRI harus tepat 15 digit angka.',
         ]);
 
     expect(Karyawan::withoutGlobalScopes()->count())->toBe(0);
 })->with([
-    'fifteen digits' => ['123456789012345'],
-    'seventeen digits' => ['12345678901234567'],
-    'non numeric' => ['12345678901234AB'],
+    'fourteen digits' => ['12345678901234'],
+    'sixteen digits' => ['1234567890123456'],
+    'non numeric' => ['1234567890123AB'],
 ]);
 
-test('employee BRI account accepts exactly sixteen digits and remains optional', function (?string $account) {
+test('employee BRI account accepts exactly fifteen digits and remains optional', function (?string $account) {
     $admin = User::factory()->create(['role' => 5]);
 
     $this->actingAs($admin)
@@ -362,7 +468,7 @@ test('employee BRI account accepts exactly sixteen digits and remains optional',
 
     expect(Karyawan::withoutGlobalScopes()->value('nomor_rekening'))->toBe($account);
 })->with([
-    'sixteen digits' => ['0012345678901234'],
+    'fifteen digits' => ['001234567890123'],
     'empty' => [null],
 ]);
 
