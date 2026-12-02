@@ -182,9 +182,14 @@ class AttendanceScheduleGuideData
                         'description' => 'Checkout sebelum jadwal pulang tetap dihitung sebagai jam kerja penuh, tetapi tidak mendapatkan allowance shift malam.',
                     ],
                     [
-                        'title' => 'QC Aging',
+                        'title' => 'QC Aging Minggu-Jumat',
                         'value' => '08:00-17:00 / 20:00-05:00',
-                        'description' => 'Berlaku setiap hari. Shift malam tidak mendapat allowance jika pulang sebelum 05:00.',
+                        'description' => 'Jam reguler 8 jam. Keterlambatan masuk dan kembali dari istirahat diperhitungkan.',
+                    ],
+                    [
+                        'title' => 'QC Aging Sabtu',
+                        'value' => '08:00-15:00 / 17:00-00:00',
+                        'description' => 'Jam reguler 6 jam. Keterlambatan dan pulang awal diperhitungkan.',
                     ],
                 ],
             ],
@@ -201,6 +206,11 @@ class AttendanceScheduleGuideData
                         'value' => 'Dibulatkan per jam',
                         'description' => 'Total menit terlambat dibulatkan ke atas menjadi jam penuh, lalu dikurangkan dari jam kerja.',
                     ],
+                    [
+                        'title' => 'QC Aging',
+                        'value' => 'Semua diperhitungkan',
+                        'description' => 'Keterlambatan masuk, kembali dari istirahat, dan pulang awal Sabtu diperhitungkan sebagai denda.',
+                    ],
                 ],
             ],
             [
@@ -212,14 +222,19 @@ class AttendanceScheduleGuideData
                         'description' => 'Kelebihan waktu setelah jadwal pulang dibulatkan ke bawah setiap 30 menit.',
                     ],
                     [
-                        'title' => 'QC Aging shift pagi',
-                        'value' => 'OT mulai 18:00',
-                        'description' => 'Jika OT in dan OT out tersedia, lembur dimulai pukul 18:00 tanpa melihat jam OT in. Tanpa pasangan OT, lembur dimulai pukul 17:00.',
+                        'title' => 'QC Aging Minggu-Jumat',
+                        'value' => 'Second out 16:00-16:30',
+                        'description' => 'Jam kerja 6 jam dan OT 2 jam untuk contoh OT 3 jam. Tanpa pasangan OT, jam kerja 7 jam. Second out 16:31 atau lebih dihitung 8 jam.',
                     ],
                     [
-                        'title' => 'QC Aging shift malam',
-                        'value' => 'OT mulai 05:00',
-                        'description' => 'Dengan atau tanpa pasangan OT, lembur selalu dimulai pukul 05:00. Keterlambatan tidak dihitung.',
+                        'title' => 'QC Aging overtime normal',
+                        'value' => 'Pagi 18:00 / Malam 05:00',
+                        'description' => 'Di luar periode khusus second out, OT dengan pasangan pagi mulai 18:00. Tanpa pasangan mulai 17:00. Shift malam mulai 05:00.',
+                    ],
+                    [
+                        'title' => 'QC Aging Sabtu',
+                        'value' => 'Pagi 15:00 / Malam 00:00',
+                        'description' => 'Overtime Sabtu dimulai setelah jadwal pulang, baik dengan maupun tanpa pasangan OT.',
                     ],
                     [
                         'title' => 'Security Sabtu malam',
@@ -268,8 +283,8 @@ class AttendanceScheduleGuideData
                     ],
                     [
                         'title' => 'QC Aging',
-                        'value' => 'Selalu review',
-                        'description' => 'Detail pembagian keluar-masuk QC Aging masih perlu pemeriksaan manual.',
+                        'value' => 'Tidak otomatis review',
+                        'description' => 'QC Aging hanya masuk review jika punch atau pasangan OT tidak lengkap.',
                     ],
                 ],
             ],
@@ -352,9 +367,15 @@ class AttendanceScheduleGuideData
         }
 
         if ($profile === 'qc_aging') {
+            if ($dayType === 'saturday') {
+                return $shift === 'day'
+                    ? '08:00-15:00. Lembur mulai 15:00. Keterlambatan dan pulang awal diperhitungkan.'
+                    : '17:00-00:00. Lembur mulai 00:00. Bonus malam tidak berlaku jika pulang sebelum 00:00.';
+            }
+
             return $shift === 'day'
-                ? '08:00-17:00; OT berpasangan mulai 18:00, tanpa pasangan mulai 17:00.'
-                : '20:00-05:00; OT mulai 05:00 dan bonus malam tidak berlaku jika pulang sebelum 05:00.';
+                ? '08:00-17:00. Second out 16:00-16:30 memakai aturan khusus. OT normal mulai 18:00.'
+                : '20:00-05:00. OT mulai 05:00 dan bonus malam tidak berlaku jika pulang sebelum 05:00.';
         }
 
         return 'Lembur dihitung setelah jam pulang.';

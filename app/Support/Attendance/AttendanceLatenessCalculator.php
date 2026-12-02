@@ -32,7 +32,7 @@ class AttendanceLatenessCalculator
         ?CarbonImmutable $secondOut,
         bool $isHalfDay = false,
     ): array {
-        if ($isHalfDay || $schedule->profile === 'qc_aging') {
+        if ($isHalfDay) {
             return [
                 'tolerance_minutes' => $this->policySettings->toleranceMinutes(),
                 'first_in_minutes' => 0,
@@ -76,7 +76,13 @@ class AttendanceLatenessCalculator
             $secondIn,
             $toleranceMinutes,
         );
-        $secondOutEarlyMinutes = $schedule->profile === 'security'
+        $secondOutEarlyMinutes = (
+            $schedule->profile === 'security'
+            || (
+                $schedule->profile === 'qc_aging'
+                && ! $schedule->expectedCheckIn->isSaturday()
+            )
+        )
             ? 0
             : $this->checkoutEarlyMinutes(
                 $schedule->expectedCheckOut,

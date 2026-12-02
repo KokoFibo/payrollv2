@@ -46,7 +46,8 @@ test('attendance schedule guide workbook contains the QC aging rules', function 
     unlink($path);
 
     expect($sharedStrings.$rulesSheet)
-        ->toContain('OT dengan pasangan mulai 18:00')
+        ->toContain('6 jam kerja + 2 jam OT')
+        ->toContain('Keterlambatan masuk dan istirahat dihitung')
         ->toContain('Bonus malam tidak diberikan jika pulang sebelum 05:00')
         ->toContain('First in, first out, second in, dan second out wajib');
 });

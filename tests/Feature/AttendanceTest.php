@@ -355,7 +355,7 @@ test('general employee with only entry and midday exit gets half-day hours and r
         ->comparison_notes->toContain('Kerja setengah hari');
 });
 
-test('qc aging ignores lateness and uses maximum work hours without overtime', function () {
+test('qc aging counts lateness and actual work before second out sixteen', function () {
     $admin = User::factory()->create(['role' => 5]);
     $department = Department::factory()->create(['name' => 'Quality']);
     $jabatan = Jabatan::factory()->create(['name' => 'QC Aging']);
@@ -385,13 +385,94 @@ test('qc aging ignores lateness and uses maximum work hours without overtime', f
 
     expect($record)
         ->schedule_profile->toBe('qc_aging')
-        ->status->toBe('present')
-        ->worked_hours->toBe('8.0')
+        ->status->toBe('late')
+        ->worked_hours->toBe('2.5')
         ->overtime_hours->toBe('0.0')
-        ->late_minutes->toBe(0)
-        ->late_penalty_hours->toBeNull()
+        ->late_minutes->toBe(90)
+        ->late_penalty_hours->toBe(2)
         ->early_leave_minutes->toBe(0);
 });
+
+test('qc aging second out band uses option b overtime transfer', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Quality']);
+    $jabatan = Jabatan::factory()->create(['name' => 'QC Aging']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-19',
+            'status' => 'present',
+            'first_in' => '08:00',
+            'first_out' => '11:00',
+            'second_in' => '12:00',
+            'second_out' => '16:30',
+            'overtime_in' => '16:59',
+            'overtime_out' => '20:00',
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->worked_hours->toBe('6.0')
+        ->overtime_hours->toBe('2.0')
+        ->late_minutes->toBe(0)
+        ->requires_review->toBeFalse();
+});
+
+test('qc aging saturday early checkout is counted as lateness', function (
+    string $firstOut,
+    string $secondIn,
+    string $secondOut,
+    string $expectedShift,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Quality']);
+    $jabatan = Jabatan::factory()->create(['name' => 'QC Aging']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+    $firstIn = $expectedShift === 'night' ? '17:00' : '08:00';
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-21',
+            'status' => 'present',
+            'first_in' => $firstIn,
+            'first_out' => $firstOut,
+            'second_in' => $secondIn,
+            'second_out' => $secondOut,
+            'overtime_in' => null,
+            'overtime_out' => null,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->shift->toBe($expectedShift)
+        ->schedule_profile->toBe('qc_aging')
+        ->status->toBe('late')
+        ->worked_hours->toBe('5.0')
+        ->late_minutes->toBe(60)
+        ->late_penalty_hours->toBe(1)
+        ->early_leave_minutes->toBe(60)
+        ->night_shift_allowance->toBe('0.0');
+})->with([
+    'saturday day' => ['11:00', '12:00', '14:00', 'day'],
+    'saturday night' => ['20:30', '21:30', '23:00', 'night'],
+]);
 
 test('late night shift does not receive the extra one-hour allowance', function () {
     $admin = User::factory()->create(['role' => 5]);

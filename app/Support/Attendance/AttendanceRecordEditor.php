@@ -119,7 +119,11 @@ class AttendanceRecordEditor
         $preservedReview = ($existingRecord?->requires_review ?? false)
             && ! $hasMissingPunch
             && ! $timeSummary['requires_review'];
-        $earlyLeaveMinutes = ! in_array($schedule->profile, ['security', 'qc_aging'], true)
+        $earlyLeaveMinutes = $schedule->profile !== 'security'
+            && (
+                $schedule->profile !== 'qc_aging'
+                || $schedule->expectedCheckIn->isSaturday()
+            )
             && ! $timeSummary['is_half_day']
             && $lastPunch !== null
             && ! $hasMissingPunch
