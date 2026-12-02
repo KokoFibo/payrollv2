@@ -35,9 +35,9 @@ it('uses the saturday qc aging night schedule without automatic review', functio
     expect($schedule)
         ->profile->toBe('qc_aging')
         ->shift->toBe('night')
-        ->expectedCheckIn->format('H:i')->toBe('20:00')
-        ->expectedCheckOut->format('Y-m-d H:i')->toBe('2026-11-22 05:00')
-        ->standardWorkHours->toBe(8.0)
+        ->expectedCheckIn->format('H:i')->toBe('17:00')
+        ->expectedCheckOut->format('Y-m-d H:i')->toBe('2026-11-22 00:00')
+        ->standardWorkHours->toBe(6.0)
         ->expectedPunchCount->toBe(4)
         ->requiresReview->toBeFalse();
 });
@@ -111,8 +111,8 @@ it('matches the reference work schedule for every profile and shift', function (
     'qc aging weekday night' => ['Quality', 'QC Aging', 'qc_aging', '2026-11-19', '2026-11-19 20:00:00', 'night', '2026-11-19 20:00', '2026-11-20 05:00', 8.0],
     'qc aging friday day' => ['Quality', 'QC Aging', 'qc_aging', '2026-11-20', '2026-11-20 08:00:00', 'day', '2026-11-20 08:00', '2026-11-20 17:00', 8.0],
     'qc aging friday night' => ['Quality', 'QC Aging', 'qc_aging', '2026-11-20', '2026-11-20 20:00:00', 'night', '2026-11-20 20:00', '2026-11-21 05:00', 8.0],
-    'qc aging saturday day' => ['Quality', 'QC Aging', 'qc_aging', '2026-11-21', '2026-11-21 08:00:00', 'day', '2026-11-21 08:00', '2026-11-21 17:00', 8.0],
-    'qc aging saturday night' => ['Quality', 'QC Aging', 'qc_aging', '2026-11-21', '2026-11-21 20:00:00', 'night', '2026-11-21 20:00', '2026-11-22 05:00', 8.0],
+    'qc aging saturday day' => ['Quality', 'QC Aging', 'qc_aging', '2026-11-21', '2026-11-21 08:00:00', 'day', '2026-11-21 08:00', '2026-11-21 15:00', 6.0],
+    'qc aging saturday night' => ['Quality', 'QC Aging', 'qc_aging', '2026-11-21', '2026-11-21 17:00:00', 'night', '2026-11-21 17:00', '2026-11-22 00:00', 6.0],
 ]);
 
 it('uses the configured regular hours for security by day type', function (

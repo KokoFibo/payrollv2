@@ -127,7 +127,11 @@ class AttendanceImportService
                 $schedule,
             );
             $checkOutDifference = $this->minuteDifference($schedule->expectedCheckOut, $lastPunch);
-            $earlyLeaveMinutes = ! in_array($schedule->profile, ['security', 'qc_aging'], true)
+            $earlyLeaveMinutes = $schedule->profile !== 'security'
+                && (
+                    $schedule->profile !== 'qc_aging'
+                    || $schedule->expectedCheckIn->isSaturday()
+                )
                 && ! $timeSummary['is_half_day']
                 && ! $hasMissingPunch
                 ? max(0, -$checkOutDifference)

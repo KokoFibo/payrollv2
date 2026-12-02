@@ -86,6 +86,16 @@ class AttendanceTimeCalculator
                 $notes,
                 $requiresReview,
             );
+        } elseif ($schedule->profile === 'qc_aging') {
+            [$workedHours, $overtimeHours] = $this->qcAgingHours(
+                $schedule,
+                $firstIn,
+                $secondOut,
+                $overtimeIn,
+                $overtimeOut,
+                $notes,
+                $requiresReview,
+            );
         } else {
             if ($firstOut === null || $secondIn === null) {
                 $notes[] = 'Punch istirahat tidak ditemukan; jam kerja memakai batas maksimal dan record masuk review.';
@@ -412,17 +422,6 @@ class AttendanceTimeCalculator
         array &$notes,
         bool &$requiresReview,
     ): float {
-        if ($schedule->profile === 'qc_aging') {
-            return $this->qcAgingOvertimeHours(
-                $schedule,
-                $secondOut,
-                $overtimeIn,
-                $overtimeOut,
-                $notes,
-                $requiresReview,
-            );
-        }
-
         $overtimeHours = 0.0;
         $overtimeBoundary = $this->maximum(
             $schedule->expectedCheckOut,
@@ -456,15 +455,17 @@ class AttendanceTimeCalculator
 
     /**
      * @param  list<string>  $notes
+     * @return array{0: float, 1: float}
      */
-    private function qcAgingOvertimeHours(
+    private function qcAgingHours(
         AttendanceSchedule $schedule,
+        CarbonImmutable $firstIn,
         ?CarbonImmutable $secondOut,
         ?CarbonImmutable $overtimeIn,
         ?CarbonImmutable $overtimeOut,
         array &$notes,
         bool &$requiresReview,
-    ): float {
+    ): array {
         $hasOvertimePair = $overtimeIn !== null && $overtimeOut !== null;
         $incompleteOvertimePair = ($overtimeIn === null) !== ($overtimeOut === null);
         $latestOut = $hasOvertimePair
@@ -477,7 +478,56 @@ class AttendanceTimeCalculator
         }
 
         if ($latestOut === null) {
-            return 0.0;
+            return [$schedule->standardWorkHours, 0.0];
+        }
+
+        if ($schedule->expectedCheckIn->isSaturday()) {
+            $overtimeHours = $this->floorToHalfHour(
+                $this->hoursBetween($schedule->expectedCheckOut, $latestOut),
+            );
+            $notes[] = 'QC Aging Sabtu: lembur dihitung mulai '
+                .$schedule->expectedCheckOut->format('H:i').'.';
+
+            return [$schedule->standardWorkHours, $overtimeHours];
+        }
+
+        $bandStartsAt = $schedule->expectedCheckIn->startOfDay()->setTime(16, 0);
+        $bandEndsAt = $bandStartsAt->setTime(16, 30);
+        $isSecondOutBand = $schedule->shift === 'day'
+            && $secondOut !== null
+            && $secondOut->greaterThanOrEqualTo($bandStartsAt)
+            && $secondOut->lessThanOrEqualTo($bandEndsAt);
+
+        if ($isSecondOutBand) {
+            if (! $hasOvertimePair) {
+                $notes[] = 'QC Aging: second out pukul 16:00-16:30 tanpa pasangan OT dihitung 7 jam kerja.';
+
+                return [7.0, 0.0];
+            }
+
+            $rawOvertimeHours = $this->floorToHalfHour(
+                $this->hoursBetween($overtimeIn, $overtimeOut),
+            );
+            $recognizedOvertimeHours = max(0.0, $rawOvertimeHours - 1.0);
+            $notes[] = 'QC Aging: second out pukul 16:00-16:30, 1 jam OT dialihkan sehingga jam kerja 6 jam dan OT diakui 2 jam pada contoh 3 jam.';
+
+            return [6.0, $recognizedOvertimeHours];
+        }
+
+        if (
+            $schedule->shift === 'day'
+            && $secondOut !== null
+            && $secondOut->lessThan($bandStartsAt)
+        ) {
+            $workedHours = $this->floorToHalfHour(
+                max(
+                    0.0,
+                    $this->hoursBetween($firstIn, $secondOut) - $schedule->breakHours,
+                ),
+            );
+            $notes[] = 'QC Aging: jam kerja dihitung sampai second out sebelum 16:00.';
+
+            return [$workedHours, 0.0];
         }
 
         $overtimeStart = $schedule->shift === 'day' && $hasOvertimePair
@@ -489,9 +539,11 @@ class AttendanceTimeCalculator
             : 'QC Aging: lembur tanpa pasangan OT dihitung mulai '
                 .$overtimeStart->format('H:i').'.';
 
-        return $this->floorToHalfHour(
+        $overtimeHours = $this->floorToHalfHour(
             $this->hoursBetween($overtimeStart, $latestOut),
         );
+
+        return [$schedule->standardWorkHours, $overtimeHours];
     }
 
     /**
