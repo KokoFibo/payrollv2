@@ -609,22 +609,81 @@ test('inactive national holiday does not affect attendance', function () {
         ->toBeNull();
 });
 
-test('super admin can view holidays without mutating them', function () {
-    $superAdmin = User::factory()->create(['role' => 7]);
+test('senior admin super admin and developer can manage national holidays', function (int $role) {
+    $admin = User::factory()->create(['role' => $role]);
     $this->withoutVite();
 
-    $this->actingAs($superAdmin)
+    $this->actingAs($admin)
         ->get(route('admin.holidays.index'))
         ->assertOk()
         ->assertInertia(fn ($page) => $page
             ->component('HolidayIndex')
-            ->where('canManage', false));
+            ->where('canManage', true));
 
-    $this->actingAs($superAdmin)
+    $this->actingAs($admin)
+        ->post(route('admin.holidays.store'), [
+            'name' => 'Hari Libur Role '.$role,
+            'starts_on' => '2027-02-10',
+            'ends_on' => '2027-02-11',
+            'is_active' => true,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $holiday = NationalHoliday::query()->firstOrFail();
+
+    expect($holiday)
+        ->name->toBe('Hari Libur Role '.$role)
+        ->total_days->toBe(2);
+
+    $this->actingAs($admin)
+        ->put(route('admin.holidays.update', $holiday), [
+            'name' => 'Hari Libur Role '.$role.' Diperbarui',
+            'starts_on' => '2027-02-10',
+            'ends_on' => '2027-02-10',
+            'is_active' => false,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect($holiday->refresh())
+        ->name->toBe('Hari Libur Role '.$role.' Diperbarui')
+        ->total_days->toBe(1)
+        ->is_active->toBeFalse();
+
+    $this->actingAs($admin)
+        ->delete(route('admin.holidays.destroy', $holiday))
+        ->assertRedirect();
+
+    $this->assertModelMissing($holiday);
+})->with([
+    'senior admin' => [6],
+    'super admin' => [7],
+    'developer' => [8],
+]);
+
+test('roles below admin cannot access national holiday management', function (int $role) {
+    $user = User::factory()->create(['role' => $role]);
+
+    $this->actingAs($user)
+        ->get(route('admin.holidays.index'))
+        ->assertForbidden();
+})->with([
+    'staff' => [1],
+    'supervisor' => [3],
+    'manager' => [4],
+]);
+
+test('manager cannot create a national holiday', function () {
+    $manager = User::factory()->create(['role' => 4]);
+
+    $this->actingAs($manager)
         ->post(route('admin.holidays.store'), [
             'name' => 'Tidak Boleh',
             'starts_on' => '2027-01-01',
             'is_active' => true,
         ])
         ->assertForbidden();
+
+    expect(NationalHoliday::query()->count())->toBe(0);
 });

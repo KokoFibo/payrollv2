@@ -150,17 +150,7 @@ function formatDate(value) {
                 <Column field="name" header="Nama" frozen style="min-width: 270px">
                     <template #body="{ data }">
                         <p class="font-semibold text-slate-900 dark:text-white">{{ data.name || "-" }}</p>
-                        <a
-                            v-if="data.source_url"
-                            :href="data.source_url"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="mt-1 inline-flex items-center gap-1 text-[11px] text-sky-600 hover:underline dark:text-sky-300"
-                        >
-                            {{ data.source || "Sumber resmi" }}
-                            <i class="pi pi-external-link text-[9px]" />
-                        </a>
-                        <p v-else-if="data.source" class="mt-1 text-[11px] text-slate-400">{{ data.source }}</p>
+                        <p v-if="data.source" class="mt-1 text-[11px] text-slate-400">{{ data.source }}</p>
                     </template>
                 </Column>
                 <Column header="Tanggal" style="min-width: 185px">

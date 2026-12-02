@@ -17,7 +17,7 @@ defineProps({
         <div class="space-y-6">
             <PageHeader
                 title="Hari Libur"
-                description="Kelola kalender libur nasional dan cuti bersama Indonesia."
+                description="Kelola kalender hari libur nasional Indonesia."
                 eyebrow="Work calendar"
             />
 

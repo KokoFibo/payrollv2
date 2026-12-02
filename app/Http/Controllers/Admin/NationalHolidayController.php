@@ -34,7 +34,6 @@ class NationalHolidayController extends Controller
                     'total_days' => $holiday->total_days,
                     'is_active' => $holiday->is_active,
                     'source' => $holiday->source,
-                    'source_url' => $holiday->source_url,
                 ])
                 ->all(),
             'canManage' => $request->user()->can('manage-national-holidays'),

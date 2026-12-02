@@ -79,7 +79,7 @@ class AppServiceProvider extends ServiceProvider
 
         Gate::define(
             'manage-national-holidays',
-            fn (User $user): bool => in_array((int) $user->role, [5, 6], true),
+            fn (User $user): bool => (int) $user->role >= 5,
         );
 
         Gate::define(
