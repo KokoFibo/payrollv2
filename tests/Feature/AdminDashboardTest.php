@@ -138,7 +138,7 @@ test('turnover month refresh only reloads turnover props', function () {
             ->missing('halfDayAttendance')));
 });
 
-test('dashboard reports missing duplicate and invalid BRI accounts', function () {
+test('employee page reports missing duplicate and invalid BRI accounts', function () {
     $admin = User::factory()->create(['role' => 5, 'email_verified_at' => now()]);
     Karyawan::factory()->create([
         'nama' => 'Missing Account',
@@ -179,6 +179,11 @@ test('dashboard reports missing duplicate and invalid BRI accounts', function ()
 
     $this->actingAs($admin)
         ->get('/admin')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->missing('bankAccountAudit'));
+
+    $this->actingAs($admin)
+        ->get('/admin/employees')
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('bankAccountAudit.missing_count', 1)

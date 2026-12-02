@@ -10,14 +10,42 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Inertia\Inertia;
+use Inertia\Response;
 
 class NationalHolidayController extends Controller
 {
+    public function index(Request $request): Response
+    {
+        Gate::authorize('manage-payroll');
+
+        return Inertia::render('HolidayIndex', [
+            'holidays' => NationalHoliday::query()
+                ->where('country_code', 'ID')
+                ->orderByDesc('starts_on')
+                ->orderBy('name')
+                ->get()
+                ->map(fn (NationalHoliday $holiday): array => [
+                    'id' => $holiday->id,
+                    'name' => $holiday->name,
+                    'starts_on' => $holiday->starts_on?->toDateString(),
+                    'ends_on' => ($holiday->ends_on ?? $holiday->starts_on)?->toDateString(),
+                    'year' => $holiday->year,
+                    'total_days' => $holiday->total_days,
+                    'is_active' => $holiday->is_active,
+                    'source' => $holiday->source,
+                    'source_url' => $holiday->source_url,
+                ])
+                ->all(),
+            'canManage' => $request->user()->can('manage-national-holidays'),
+        ]);
+    }
+
     public function store(
         Request $request,
         AttendanceCalendarRecalculator $calendarRecalculator,
     ): RedirectResponse {
-        Gate::authorize('access-developer-settings');
+        Gate::authorize('manage-national-holidays');
 
         $validated = $this->validatedData($request);
         $recalculatedCount = 0;
@@ -28,7 +56,14 @@ class NationalHolidayController extends Controller
             $calendarRecalculator,
             &$recalculatedCount,
         ): void {
-            $holiday = NationalHoliday::query()->create($validated);
+            $holiday = NationalHoliday::query()->create([
+                ...$validated,
+                'country_code' => 'ID',
+                'source' => 'Input manual',
+                'source_url' => null,
+                'created_by' => $request->user()->id,
+                'updated_by' => $request->user()->id,
+            ]);
             $recalculatedCount = $this->recalculateHoliday(
                 $holiday,
                 $request->user()->id,
@@ -49,7 +84,7 @@ class NationalHolidayController extends Controller
         NationalHoliday $nationalHoliday,
         AttendanceCalendarRecalculator $calendarRecalculator,
     ): RedirectResponse {
-        Gate::authorize('access-developer-settings');
+        Gate::authorize('manage-national-holidays');
 
         $validated = $this->validatedData($request);
         $oldStartsOn = $nationalHoliday->starts_on?->toImmutable();
@@ -65,7 +100,10 @@ class NationalHolidayController extends Controller
             $calendarRecalculator,
             &$recalculatedCount,
         ): void {
-            $nationalHoliday->update($validated);
+            $nationalHoliday->update([
+                ...$validated,
+                'updated_by' => $request->user()->id,
+            ]);
             $recalculatedCount += $this->recalculateRange(
                 $oldStartsOn,
                 $oldEndsOn,
@@ -92,7 +130,7 @@ class NationalHolidayController extends Controller
         NationalHoliday $nationalHoliday,
         AttendanceCalendarRecalculator $calendarRecalculator,
     ): RedirectResponse {
-        Gate::authorize('access-developer-settings');
+        Gate::authorize('manage-national-holidays');
 
         $oldStartsOn = $nationalHoliday->starts_on?->toImmutable();
         $oldEndsOn = $nationalHoliday->ends_on?->toImmutable();
@@ -129,15 +167,16 @@ class NationalHolidayController extends Controller
     private function validatedData(Request $request): array
     {
         $validated = $request->validate([
-            'name' => ['nullable', 'string', 'max:150'],
+            'name' => ['required', 'string', 'max:150'],
             'starts_on' => ['required', 'date'],
             'ends_on' => ['nullable', 'date', 'after_or_equal:starts_on'],
-            'total_days' => ['nullable', 'integer', 'min:1', 'max:366'],
+            'is_active' => ['required', 'boolean'],
         ]);
 
         $validated['ends_on'] = $validated['ends_on'] ?? $validated['starts_on'];
         $validated['total_days'] = CarbonImmutable::parse($validated['starts_on'])
             ->diffInDays(CarbonImmutable::parse($validated['ends_on'])) + 1;
+        $validated['year'] = CarbonImmutable::parse($validated['starts_on'])->year;
 
         return $validated;
     }

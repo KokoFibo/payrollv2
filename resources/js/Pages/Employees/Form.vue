@@ -49,7 +49,8 @@ const defaults = {
     gaji_tetap: null,
     gaji_overtime: null,
     gaji_shift_malam_satpam: null,
-    bonus: null,
+    thr_amount: null,
+    thr_period: "",
     tunjangan_jabatan: null,
     tunjangan_bahasa: null,
     tunjangan_skill: null,
@@ -135,7 +136,6 @@ const tabs = [
 ];
 
 const allowanceFields = [
-    ["bonus", "Bonus"],
     ["tunjangan_jabatan", "Tunjangan Jabatan"],
     ["tunjangan_bahasa", "Tunjangan Bahasa"],
     ["tunjangan_skill", "Tunjangan Skill"],
@@ -504,6 +504,12 @@ function canEditPayrollField(field) {
                                     </FormField>
                                     <FormField label="Gaji Overtime" :error="form.errors.gaji_overtime" required>
                                         <InputNumber v-model="form.gaji_overtime" mode="currency" currency="IDR" locale="id-ID" :min="0" class="w-full" input-class="w-full" />
+                                    </FormField>
+                                    <FormField label="THR" :error="form.errors.thr_amount" hint="Dibayarkan satu kali pada periode THR.">
+                                        <InputNumber v-model="form.thr_amount" mode="currency" currency="IDR" locale="id-ID" :min="0" class="w-full" input-class="w-full" />
+                                    </FormField>
+                                    <FormField label="Periode THR" :error="form.errors.thr_period">
+                                        <InputText v-model="form.thr_period" type="month" class="w-full" />
                                     </FormField>
                                     <FormField label="Gaji Shift Malam Satpam" :error="form.errors.gaji_shift_malam_satpam">
                                         <InputNumber v-model="form.gaji_shift_malam_satpam" mode="currency" currency="IDR" locale="id-ID" :min="0" class="w-full" input-class="w-full" />

@@ -123,6 +123,7 @@ class PayrollService
                         ->sum('amount');
                     $item = $this->calculateItem(
                         $karyawan,
+                        $period,
                         (int) $scheduledBonus,
                         (int) $scheduledDeduction,
                     );
@@ -176,6 +177,7 @@ class PayrollService
      *     night_shift_salary: int,
      *     allowances: int,
      *     bonus: int,
+     *     thr_salary: int,
      *     gross_salary: int,
      *     bpjs_deduction: int,
      *     water_fee: int,
@@ -188,6 +190,7 @@ class PayrollService
      */
     private function calculateItem(
         Karyawan $karyawan,
+        PayrollPeriod $period,
         int $scheduledBonus = 0,
         int $scheduledDeduction = 0,
     ): array {
@@ -203,8 +206,12 @@ class PayrollService
             + ($karyawan->tunjangan_lama_kerja ?? 0)
             + ($karyawan->tunjangan_housing ?? 0)
         );
-        $bonus = (int) ($karyawan->bonus ?? 0) + $scheduledBonus;
-        $grossSalary = $baseSalary + $fixedSalary + $overtimeSalary + $nightShiftSalary + $allowances + $bonus;
+        $bonus = $scheduledBonus;
+        $thrSalary = $karyawan->thr_period === $period->start_date->format('Y-m')
+            ? (int) ($karyawan->thr_amount ?? 0)
+            : 0;
+        $grossSalary = $baseSalary + $fixedSalary + $overtimeSalary
+            + $nightShiftSalary + $allowances + $bonus + $thrSalary;
         $bpjsDeduction = (int) ($karyawan->gaji_bpjs ?? 0);
         $waterFee = (int) ($karyawan->iuran_air ?? 0);
         $lockerFee = (int) ($karyawan->iuran_locker ?? 0);
@@ -219,6 +226,7 @@ class PayrollService
             'night_shift_salary' => $nightShiftSalary,
             'allowances' => $allowances,
             'bonus' => $bonus,
+            'thr_salary' => $thrSalary,
             'gross_salary' => $grossSalary,
             'bpjs_deduction' => $bpjsDeduction,
             'water_fee' => $waterFee,

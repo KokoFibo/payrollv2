@@ -135,6 +135,8 @@ class SaveKaryawanRequest extends FormRequest
             'gaji_overtime' => ['required', 'integer', 'min:0'],
             'gaji_shift_malam_satpam' => ['nullable', 'integer', 'min:0'],
             'bonus' => ['nullable', 'integer', 'min:0'],
+            'thr_amount' => ['nullable', 'integer', 'min:0'],
+            'thr_period' => ['nullable', 'date_format:Y-m', 'required_with:thr_amount'],
             'tunjangan_jabatan' => ['nullable', 'integer', 'min:0'],
             'tunjangan_bahasa' => ['nullable', 'integer', 'min:0'],
             'tunjangan_skill' => ['nullable', 'integer', 'min:0'],

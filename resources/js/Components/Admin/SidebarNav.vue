@@ -44,6 +44,18 @@ const navigation = computed(() => {
             },
             { label: "Attendance", routeName: "admin.attendance.index", icon: "pi pi-clock" },
             {
+                label: "Hari Libur",
+                routeName: "admin.holidays.index",
+                routePattern: "admin.holidays.*",
+                icon: "pi pi-calendar",
+            },
+            {
+                label: "Cuti & Izin",
+                routeName: "admin.leave-requests.index",
+                routePattern: "admin.leave-requests.*",
+                icon: "pi pi-calendar-plus",
+            },
+            {
                 label: "Bonus & Potongan",
                 routeName: "admin.payroll-adjustments.index",
                 routePattern: "admin.payroll-adjustments.*",

@@ -19,6 +19,7 @@ class DatabaseSeeder extends Seeder
             SettingsSeeder::class,
             AdminVisibilitySettingSeeder::class,
             PayrollVariableSeeder::class,
+            NationalHolidaySeeder::class,
             UserSeeder::class,
         ]);
     }

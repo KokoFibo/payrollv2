@@ -6,9 +6,12 @@ import AdminLayout from "@/Layouts/AdminLayout.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 import FormField from "@/Components/Admin/FormField.vue";
 import SearchFilterToolbar from "@/Components/Admin/SearchFilterToolbar.vue";
+import EmployeeBankAccountAuditDialog from "@/Components/Admin/EmployeeBankAccountAuditDialog.vue";
 
 const props = defineProps({
     karyawans: { type: Object, required: true },
+    bankAccountAudit: { type: Object, required: true },
+    canManageSalaryAdjustment: { type: Boolean, default: false },
     incompleteEmployees: { type: Array, default: () => [] },
     filters: { type: Object, required: true },
     filterOptions: { type: Object, required: true },
@@ -33,6 +36,7 @@ const filters = reactive(normalizedFilterState(props.filters));
 const exportMenu = ref(null);
 const specialExportDialog = ref(false);
 const incompleteDialog = ref(false);
+const bankAccountDialogVisible = ref(false);
 const incompleteCount = computed(() => props.incompleteEmployees.length);
 const aiPrompt = ref("");
 const aiResult = ref(null);
@@ -346,6 +350,16 @@ function formatDate(value) {
                 eyebrow="People operations"
             >
                 <template #actions>
+                    <Link v-if="canManageSalaryAdjustment" :href="route('admin.employees.salary-adjustments.index')">
+                        <Button label="Penyesuaian Gaji" icon="pi pi-chart-line" severity="secondary" outlined />
+                    </Link>
+                    <Button
+                        label="Cek Nomor Rekening"
+                        icon="pi pi-credit-card"
+                        severity="secondary"
+                        outlined
+                        @click="bankAccountDialogVisible = true"
+                    />
                     <Button
                         v-if="canExport || canExportKhusus"
                         label="Export"
@@ -754,6 +768,11 @@ function formatDate(value) {
                 </div>
             </div>
         </Dialog>
+
+        <EmployeeBankAccountAuditDialog
+            v-model:visible="bankAccountDialogVisible"
+            :audit="bankAccountAudit"
+        />
 
         <Dialog
             v-model:visible="specialExportDialog"

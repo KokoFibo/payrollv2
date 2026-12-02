@@ -10,7 +10,6 @@ import EmptyState from "@/Components/Admin/EmptyState.vue";
 import AttendanceBulkCorrectionPanel from "@/Components/Admin/DeveloperSettings/AttendanceBulkCorrectionPanel.vue";
 import AttendanceCleanupPanel from "@/Components/Admin/DeveloperSettings/AttendanceCleanupPanel.vue";
 import CalendarOverridePanel from "@/Components/Admin/DeveloperSettings/CalendarOverridePanel.vue";
-import NationalHolidayPanel from "@/Components/Admin/DeveloperSettings/NationalHolidayPanel.vue";
 import PayrollAdjustmentImportPanel from "@/Components/Admin/DeveloperSettings/PayrollAdjustmentImportPanel.vue";
 import RegularWorkSchedulePanel from "@/Components/Admin/DeveloperSettings/RegularWorkSchedulePanel.vue";
 import ServerHealthMonitor from "@/Components/Admin/DeveloperSettings/ServerHealthMonitor.vue";
@@ -29,7 +28,6 @@ const props = defineProps({
     attendanceCleanupMonths: { type: Array, required: true },
     attendanceCleanupResult: { type: Object, default: null },
     payrollAdjustmentImportResult: { type: Object, default: null },
-    nationalHolidays: { type: Array, required: true },
     calendarOverrides: { type: Array, required: true },
     specialWorkSchedules: { type: Array, required: true },
     regularWorkSchedules: { type: Array, required: true },
@@ -72,7 +70,6 @@ const navigationItems = computed(() => [
     { value: "server-health", section: "server-health", label: "Server Health", caption: "SSE on-demand", icon: "pi pi-server" },
     { value: "payroll-adjustment-import", section: "payroll-adjustment-import", label: "Import Bonus & Potongan", caption: "bonuspotongans source", icon: "pi pi-database" },
     { value: "import", section: "import", label: "Copy Karyawan", caption: "Mapping & migrasi", icon: "pi pi-cloud-download" },
-    { value: "holidays", section: "holidays", label: "Hari Libur", caption: "Kalender nasional", icon: "pi pi-calendar" },
     { value: "calendar-overrides", section: "calendar-overrides", label: "Pengecualian Kalender", caption: "Libur per company", icon: "pi pi-calendar-clock" },
     { value: "regular-work-schedules", section: "regular-work-schedules", label: "Jadwal Reguler", caption: "Jam kerja berlaku tetap", icon: "pi pi-calendar-clock" },
     { value: "work-schedules", section: "work-schedules", label: "Jadwal Ramadan", caption: "Periode khusus", icon: "pi pi-clock" },
@@ -470,10 +467,6 @@ function copyMasterData() {
                     :source-database="sourceDatabase"
                     :result="payrollAdjustmentImportResult"
                 />
-            </section>
-
-            <section v-show="section === 'holidays'" class="space-y-4">
-                <NationalHolidayPanel :holidays="nationalHolidays" />
             </section>
 
             <section v-show="section === 'calendar-overrides'" class="space-y-4">

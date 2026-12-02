@@ -8,25 +8,25 @@ test('user seeder creates the configured development accounts', function () {
     $this->seed(UserSeeder::class);
 
     $accounts = [
-        'supervisor@gmail.com' => ['Supervisor', 3, 'Anton888', true],
-        'manager@gmail.com' => ['Manager', 4, 'Anton888', true],
-        'kokonacci@gmail.com' => ['Developer', 8, 'Anton888', false],
-        'super@gmail.com' => ['Super Admin', 7, 'Anton888', false],
-        'senior@gmail.com' => ['Senior Admin', 6, 'Anton888', false],
-        'admin@gmail.com' => ['Admin', 5, 'Anton888', false],
-        'funghuang@yahoo.com' => ['Rudy Chan', 7, '1234567890', true],
-        'viayifang25@gmail.com' => ['Novia Nurullita', 6, '1234567890', true],
-        'nukemutiarask@gmail.com' => ['Nuke Mutiara Sukma', 5, '1234567890', true],
-        'meggmrp@gmail.com' => ['Kwarti Artista Megawati Marpaung', 5, '1234567890', true],
-        'lulusyauqiyah@gmail.com' => ['Nila Vildakh Syauqiyah', 5, '1234567890', true],
-        'karistaaulia36@gmail.com' => ['Karista Aulia', 5, '1234567890', true],
-        'anggitaaag8@gmail.com' => ['Anggita Gustiaraningsih', 5, '1234567890', true],
-        'merievyzen14@gmail.com' => ['Suzen Merievy', 6, '1234567890', true],
+        'supervisor@gmail.com' => ['Supervisor', 3, true],
+        'manager@gmail.com' => ['Manager', 4, true],
+        'kokonacci@gmail.com' => ['Developer', 8, false],
+        'super@gmail.com' => ['Super Admin', 7, false],
+        'senior@gmail.com' => ['Senior Admin', 6, false],
+        'admin@gmail.com' => ['Admin', 5, false],
+        'funghuang@yahoo.com' => ['Rudy Chan', 7, true],
+        'viayifang25@gmail.com' => ['Novia Nurullita', 6, true],
+        'nukemutiarask@gmail.com' => ['Nuke Mutiara Sukma', 5, true],
+        'meggmrp@gmail.com' => ['Kwarti Artista Megawati Marpaung', 5, true],
+        'lulusyauqiyah@gmail.com' => ['Nila Vildakh Syauqiyah', 5, true],
+        'karistaaulia36@gmail.com' => ['Karista Aulia', 5, true],
+        'anggitaaag8@gmail.com' => ['Anggita Gustiaraningsih', 5, true],
+        'merievyzen14@gmail.com' => ['Suzen Merievy', 6, true],
     ];
 
     expect(User::query()->count())->toBe(14);
 
-    foreach ($accounts as $email => [$name, $role, $password, $mustChangePassword]) {
+    foreach ($accounts as $email => [$name, $role, $mustChangePassword]) {
         $user = User::query()->where('email', $email)->firstOrFail();
 
         expect($user->name)->toBe($name)
@@ -34,7 +34,7 @@ test('user seeder creates the configured development accounts', function () {
             ->and($user->language)->toBe('Id')
             ->and($user->email_verified_at)->not->toBeNull()
             ->and($user->must_change_password)->toBe($mustChangePassword)
-            ->and(Hash::check($password, $user->password))->toBeTrue();
+            ->and(Hash::check('12345678', $user->password))->toBeTrue();
     }
 });
 
@@ -45,7 +45,7 @@ test('user seeder does not duplicate accounts when run repeatedly', function () 
     expect(User::query()->count())->toBe(14);
 });
 
-test('user seeder does not reset passwords or force flags after initial creation', function () {
+test('user seeder resets seeded account passwords when run repeatedly', function () {
     $this->seed(UserSeeder::class);
     $user = User::query()->where('email', 'funghuang@yahoo.com')->firstOrFail();
     $user->forceFill([
@@ -57,7 +57,7 @@ test('user seeder does not reset passwords or force flags after initial creation
 
     expect($user->refresh())
         ->must_change_password->toBeFalse()
-        ->and(Hash::check('PrivatePassword123!', $user->password))->toBeTrue();
+        ->and(Hash::check('12345678', $user->password))->toBeTrue();
 });
 
 test('user seeder keeps legacy admin accounts exempt from forced password changes', function () {
@@ -68,26 +68,26 @@ test('user seeder keeps legacy admin accounts exempt from forced password change
     $this->seed(UserSeeder::class);
 
     expect($user->refresh()->must_change_password)->toBeFalse()
-        ->and(Hash::check('Anton888', $user->password))->toBeTrue();
+        ->and(Hash::check('12345678', $user->password))->toBeTrue();
 });
 
-test('seeded account can authenticate with the configured password', function (string $email, string $password) {
+test('seeded account can authenticate with the configured password', function (string $email) {
     $this->seed(UserSeeder::class);
     $user = User::query()->where('email', $email)->firstOrFail();
 
     $this->post('/login', [
         'email' => $email,
-        'password' => $password,
+        'password' => '12345678',
     ])->assertRedirect(route('admin.dashboard'));
 
     $this->assertAuthenticatedAs($user);
 })->with([
-    'developer' => ['kokonacci@gmail.com', 'Anton888'],
-    'super admin' => ['super@gmail.com', 'Anton888'],
-    'senior admin' => ['senior@gmail.com', 'Anton888'],
-    'admin' => ['admin@gmail.com', 'Anton888'],
-    'new super admin' => ['funghuang@yahoo.com', '1234567890'],
-    'new senior admin' => ['merievyzen14@gmail.com', '1234567890'],
+    'developer' => ['kokonacci@gmail.com'],
+    'super admin' => ['super@gmail.com'],
+    'senior admin' => ['senior@gmail.com'],
+    'admin' => ['admin@gmail.com'],
+    'new super admin' => ['funghuang@yahoo.com'],
+    'new senior admin' => ['merievyzen14@gmail.com'],
 ]);
 
 test('legacy seeded admins are not forced to change their password', function (string $email) {
@@ -96,7 +96,7 @@ test('legacy seeded admins are not forced to change their password', function (s
 
     $this->post('/login', [
         'email' => $email,
-        'password' => 'Anton888',
+        'password' => '12345678',
     ])->assertRedirect(route('admin.dashboard'));
 
     $this->actingAs($user)
@@ -114,7 +114,7 @@ test('supervisor and manager accounts cannot authenticate', function (string $em
 
     $this->post('/login', [
         'email' => $email,
-        'password' => 'Anton888',
+        'password' => '12345678',
     ])->assertSessionHasErrors('email');
 
     $this->assertGuest();

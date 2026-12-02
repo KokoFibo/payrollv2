@@ -197,7 +197,7 @@ test('attendance filters records by shift before rendering', function () {
             ->has('options.shifts', 2));
 });
 
-test('attendance tidak hadir filter includes leave sick and employees without records', function () {
+test('attendance tidak hadir filter includes leave sick permission and employees without records', function () {
     $admin = User::factory()->create(['role' => 5]);
     $present = Karyawan::factory()->create([
         'nama' => 'Present Employee',
@@ -212,6 +212,11 @@ test('attendance tidak hadir filter includes leave sick and employees without re
         'nip' => 1003,
         'nama' => 'Sick Employee',
         'status_karyawan' => 'PKWTT',
+    ]);
+    $permission = Karyawan::factory()->create([
+        'nip' => 1004,
+        'nama' => 'Permission Employee',
+        'status_karyawan' => 'PKWT',
     ]);
     $withoutRecord = Karyawan::factory()->create([
         'nip' => 1002,
@@ -235,6 +240,10 @@ test('attendance tidak hadir filter includes leave sick and employees without re
         'attendance_date' => '2026-11-19',
         'status' => 'sick',
     ]);
+    AttendanceRecord::factory()->for($permission)->create([
+        'attendance_date' => '2026-11-19',
+        'status' => 'permission',
+    ]);
 
     $this->actingAs($admin)
         ->get(route('admin.attendance.index', [
@@ -243,14 +252,16 @@ test('attendance tidak hadir filter includes leave sick and employees without re
         ]))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->has('records.data', 3)
+            ->has('records.data', 4)
             ->where('records.data.0.employee.name', 'Leave Employee')
             ->where('records.data.0.status', 'leave')
             ->where('records.data.1.employee.name', 'No Record Employee')
             ->where('records.data.1.has_attendance', false)
             ->where('records.data.2.employee.name', 'Sick Employee')
+            ->where('records.data.3.employee.name', 'Permission Employee')
+            ->where('records.data.3.status', 'permission')
             ->where('filters.notAttendingOnly', true)
-            ->where('stats.notAttending', 3));
+            ->where('stats.notAttending', 4));
 });
 
 test('inline attendance records a night allowance only after night work is calculated', function (

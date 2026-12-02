@@ -21,6 +21,8 @@ class NationalHolidayResolver
         }
 
         return $this->cache[$cacheKey] = NationalHoliday::query()
+            ->where('country_code', 'ID')
+            ->where('is_active', true)
             ->whereDate('starts_on', '<=', $attendanceDate->toDateString())
             ->where(function ($query) use ($attendanceDate): void {
                 $query->whereNull('ends_on')

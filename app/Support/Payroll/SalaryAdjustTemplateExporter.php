@@ -448,7 +448,7 @@ class SalaryAdjustTemplateExporter
             '',
             $karyawan->gaji_overtime ?? 0,
             '',
-            $karyawan->bonus ?? 0,
+            '',
         ];
 
         $row = $worksheet->createElementNS(self::SpreadsheetNamespace, 'row');

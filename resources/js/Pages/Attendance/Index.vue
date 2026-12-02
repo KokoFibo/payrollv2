@@ -1067,6 +1067,7 @@ function statusSeverity(status) {
         late: "warn",
         leave: "secondary",
         sick: "warn",
+        permission: "info",
         absent: "danger",
     }[status] || "secondary";
 }
@@ -1097,7 +1098,7 @@ function statusSeverity(status) {
                 <StatCard label="Hadir" :value="stats.present.toLocaleString('id-ID')" description="Hadir dan remote" icon="pi pi-check-circle" tone="emerald" />
                 <StatCard label="Terlambat" :value="stats.late.toLocaleString('id-ID')" description="Perlu perhatian" icon="pi pi-clock" tone="amber" />
                 <StatCard label="Punch belum lengkap" :value="stats.incomplete.toLocaleString('id-ID')" description="Perlu koreksi absensi" icon="pi pi-exclamation-circle" tone="rose" />
-                <StatCard label="Cuti / Sakit" :value="stats.leave.toLocaleString('id-ID')" description="Ketidakhadiran terencana" icon="pi pi-calendar" tone="sky" />
+                <StatCard label="Cuti / Sakit / Izin" :value="stats.leave.toLocaleString('id-ID')" description="Ketidakhadiran terencana" icon="pi pi-calendar" tone="sky" />
                 <StatCard label="Tidak Hadir" :value="stats.notAttending.toLocaleString('id-ID')" description="Cuti, sakit, atau tanpa record" icon="pi pi-user-minus" tone="rose" />
                 <StatCard class="col-span-2 sm:col-span-1" label="Lembur" :value="`${stats.overtimeHours} jam`" description="Total periode terpilih" icon="pi pi-hourglass" tone="violet" />
             </div>

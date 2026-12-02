@@ -14,6 +14,7 @@ class PayrollVariableSeeder extends Seeder
                 'Uang Makan',
                 'Bonus Lain',
                 'THR',
+                'bonus',
             ],
             'deduction' => [
                 'Baju ESD',

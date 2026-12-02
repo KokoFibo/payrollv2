@@ -13,14 +13,16 @@ use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DeveloperSettingsController;
 use App\Http\Controllers\Admin\EmployeeController;
 use App\Http\Controllers\Admin\GuideController;
+use App\Http\Controllers\Admin\LeaveRequestController;
 use App\Http\Controllers\Admin\MasterDataController;
 use App\Http\Controllers\Admin\NationalHolidayController;
 use App\Http\Controllers\Admin\PayrollAdjustmentController;
 use App\Http\Controllers\Admin\PayrollAdjustmentImportController;
 use App\Http\Controllers\Admin\PayrollController;
 use App\Http\Controllers\Admin\PayrollVariableController;
-use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\RegularWorkScheduleController;
+use App\Http\Controllers\Admin\ReportController;
+use App\Http\Controllers\Admin\SalaryAdjustmentController;
 use App\Http\Controllers\Admin\SeniorAdminDashboardController;
 use App\Http\Controllers\Admin\ServerHealthController;
 use App\Http\Controllers\Admin\SettingController;
@@ -56,6 +58,10 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
         ->middleware('can:export-employees-khusus')
         ->name('employees.export-khusus');
     Route::get('/employees/create', [EmployeeController::class, 'create'])->name('employees.create');
+    Route::get('/employees/salary-adjustments', [SalaryAdjustmentController::class, 'index'])
+        ->name('employees.salary-adjustments.index');
+    Route::post('/employees/salary-adjustments', [SalaryAdjustmentController::class, 'store'])
+        ->name('employees.salary-adjustments.store');
     Route::post('/employees/ai-search', [AiSearchController::class, 'searchEmployee'])
         ->name('employees.ai-search.search');
     Route::get('/employees/ai-search/export', [AiSearchController::class, 'exportEmployee'])
@@ -124,6 +130,20 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
         Route::delete('/{attendance}', [AttendanceController::class, 'destroy'])->name('destroy');
     });
 
+    Route::prefix('holidays')->name('holidays.')->group(function (): void {
+        Route::get('/', [NationalHolidayController::class, 'index'])->name('index');
+        Route::post('/', [NationalHolidayController::class, 'store'])->name('store');
+        Route::put('/{nationalHoliday}', [NationalHolidayController::class, 'update'])->name('update');
+        Route::delete('/{nationalHoliday}', [NationalHolidayController::class, 'destroy'])->name('destroy');
+    });
+
+    Route::prefix('leave-requests')->name('leave-requests.')->group(function (): void {
+        Route::get('/', [LeaveRequestController::class, 'index'])->name('index');
+        Route::post('/', [LeaveRequestController::class, 'store'])->name('store');
+        Route::put('/{leaveRequest}', [LeaveRequestController::class, 'update'])->name('update');
+        Route::delete('/{leaveRequest}', [LeaveRequestController::class, 'destroy'])->name('destroy');
+    });
+
     Route::middleware('can:access-payroll-reports')->prefix('payroll')->name('payroll.')->group(function () {
         Route::get('/', [PayrollController::class, 'index'])->name('index');
         Route::post('/', [PayrollController::class, 'store'])->name('store');
@@ -181,12 +201,6 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
             ->name('developer-settings.attendance-bulk.preview');
         Route::put('/developer-settings/attendance-bulk', [AttendanceBulkCorrectionController::class, 'update'])
             ->name('developer-settings.attendance-bulk.update');
-        Route::post('/developer-settings/national-holidays', [NationalHolidayController::class, 'store'])
-            ->name('developer-settings.national-holidays.store');
-        Route::put('/developer-settings/national-holidays/{nationalHoliday}', [NationalHolidayController::class, 'update'])
-            ->name('developer-settings.national-holidays.update');
-        Route::delete('/developer-settings/national-holidays/{nationalHoliday}', [NationalHolidayController::class, 'destroy'])
-            ->name('developer-settings.national-holidays.destroy');
         Route::post('/developer-settings/calendar-overrides', [CalendarOverrideController::class, 'store'])
             ->name('developer-settings.calendar-overrides.store');
         Route::put('/developer-settings/calendar-overrides/{calendarOverride}', [CalendarOverrideController::class, 'update'])
