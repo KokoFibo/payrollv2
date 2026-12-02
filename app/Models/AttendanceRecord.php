@@ -35,6 +35,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'recorded_by',
     'attendance_import_id',
     'calendar_override_id',
+    'leave_request_id',
     'shift',
     'schedule_profile',
     'is_holiday_pay',
@@ -65,6 +66,7 @@ class AttendanceRecord extends Model
         'late' => 'Terlambat',
         'leave' => 'Cuti',
         'sick' => 'Sakit',
+        'permission' => 'Izin',
         'absent' => 'Tidak Hadir',
         'remote' => 'Remote',
     ];
@@ -128,5 +130,10 @@ class AttendanceRecord extends Model
     public function calendarOverride(): BelongsTo
     {
         return $this->belongsTo(CalendarOverride::class);
+    }
+
+    public function leaveRequest(): BelongsTo
+    {
+        return $this->belongsTo(LeaveRequest::class);
     }
 }

@@ -116,6 +116,7 @@ class PayrollController extends Controller
                 'overtime_salary' => $item->overtime_salary,
                 'allowances' => $item->allowances,
                 'bonus' => $item->bonus,
+                'thr_salary' => $item->thr_salary,
                 'gross_salary' => $item->gross_salary,
                 'other_deduction' => $item->other_deduction,
                 'total_deductions' => $item->total_deductions,

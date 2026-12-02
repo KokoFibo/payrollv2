@@ -48,6 +48,8 @@ return new class extends Migration
             $table->unsignedBigInteger('gaji_overtime')->nullable();
             $table->unsignedBigInteger('gaji_shift_malam_satpam')->nullable();
             $table->unsignedBigInteger('bonus')->nullable();
+            $table->unsignedBigInteger('thr_amount')->nullable();
+            $table->char('thr_period', 7)->nullable();
             $table->unsignedBigInteger('tunjangan_jabatan')->nullable();
             $table->unsignedBigInteger('tunjangan_bahasa')->nullable();
             $table->unsignedBigInteger('tunjangan_skill')->nullable();

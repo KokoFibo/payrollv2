@@ -18,6 +18,7 @@ return new class extends Migration
             $table->unsignedBigInteger('night_shift_salary')->default(0);
             $table->unsignedBigInteger('allowances')->default(0);
             $table->unsignedBigInteger('bonus')->default(0);
+            $table->unsignedBigInteger('thr_salary')->default(0);
             $table->unsignedBigInteger('gross_salary')->default(0);
             $table->unsignedBigInteger('bpjs_deduction')->default(0);
             $table->unsignedBigInteger('water_fee')->default(0);

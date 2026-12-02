@@ -50,6 +50,8 @@ use Illuminate\Support\Str;
     'gaji_overtime',
     'gaji_shift_malam_satpam',
     'bonus',
+    'thr_amount',
+    'thr_period',
     'tunjangan_jabatan',
     'tunjangan_bahasa',
     'tunjangan_skill',
@@ -111,6 +113,7 @@ class Karyawan extends Model
             'gaji_overtime' => 'integer',
             'gaji_shift_malam_satpam' => 'integer',
             'bonus' => 'integer',
+            'thr_amount' => 'integer',
             'tunjangan_jabatan' => 'integer',
             'tunjangan_bahasa' => 'integer',
             'tunjangan_skill' => 'integer',
@@ -182,6 +185,11 @@ class Karyawan extends Model
     public function attendanceRecords(): HasMany
     {
         return $this->hasMany(AttendanceRecord::class);
+    }
+
+    public function leaveRequests(): HasMany
+    {
+        return $this->hasMany(LeaveRequest::class);
     }
 
     public function payrollItems(): HasMany

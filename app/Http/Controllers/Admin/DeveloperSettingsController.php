@@ -11,7 +11,6 @@ use App\Models\Department;
 use App\Models\Directorate;
 use App\Models\Jabatan;
 use App\Models\Karyawan;
-use App\Models\NationalHoliday;
 use App\Models\RegularWorkSchedule;
 use App\Models\SpecialWorkSchedule;
 use App\Support\AdminSalaryVisibility;
@@ -139,17 +138,6 @@ class DeveloperSettingsController extends Controller
                 'label' => $jabatan->name,
             ])
             ->all();
-        $nationalHolidays = NationalHoliday::query()
-            ->orderBy('starts_on')
-            ->orderBy('id')
-            ->get()
-            ->map(fn (NationalHoliday $holiday): array => [
-                'id' => $holiday->id,
-                'name' => $holiday->name,
-                'starts_on' => $holiday->starts_on?->toDateString(),
-                'ends_on' => ($holiday->ends_on ?? $holiday->starts_on)?->toDateString(),
-                'total_days' => $holiday->total_days,
-            ]);
         $specialWorkSchedules = SpecialWorkSchedule::query()
             ->with([
                 'company:id,name',
@@ -313,7 +301,6 @@ class DeveloperSettingsController extends Controller
             'attendanceCleanupMonths' => $attendanceCleanupService->monthOptions(),
             'attendanceCleanupResult' => session('attendance_cleanup_result'),
             'payrollAdjustmentImportResult' => session('payroll_adjustment_import_result'),
-            'nationalHolidays' => $nationalHolidays,
             'calendarOverrides' => $calendarOverrides,
             'specialWorkSchedules' => $specialWorkSchedules,
             'regularWorkSchedules' => $regularWorkSchedules,

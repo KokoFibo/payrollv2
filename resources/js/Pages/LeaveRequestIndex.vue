@@ -1,0 +1,308 @@
+<script setup>
+import { computed, ref } from "vue";
+import { Head, router, useForm } from "@inertiajs/vue3";
+import { useConfirm } from "primevue/useconfirm";
+import AdminLayout from "@/Layouts/AdminLayout.vue";
+import PageHeader from "@/Components/Admin/PageHeader.vue";
+import EmptyState from "@/Components/Admin/EmptyState.vue";
+import FormField from "@/Components/Admin/FormField.vue";
+import EmployeeAutocomplete from "@/Components/Admin/EmployeeAutocomplete.vue";
+
+const props = defineProps({
+    leaveRequests: { type: Object, required: true },
+    filters: { type: Object, required: true },
+    types: { type: Array, required: true },
+    canManage: { type: Boolean, required: true },
+});
+
+const confirm = useConfirm();
+const dialogVisible = ref(false);
+const editingRequest = ref(null);
+const selectedEmployee = ref(null);
+const attachmentFile = ref(null);
+const attachmentInputKey = ref(0);
+const search = ref(props.filters.search);
+const typeFilter = ref(props.filters.type);
+const form = useForm({
+    karyawan_id: null,
+    type: "leave",
+    starts_on: "",
+    ends_on: "",
+    reason: "",
+    notes: "",
+    attachment: null,
+});
+
+const filterOptions = computed(() => [
+    { value: "", label: "Semua jenis" },
+    ...props.types,
+]);
+
+function openCreate() {
+    editingRequest.value = null;
+    selectedEmployee.value = null;
+    attachmentFile.value = null;
+    form.reset();
+    form.clearErrors();
+    form.type = "leave";
+    attachmentInputKey.value++;
+    dialogVisible.value = true;
+}
+
+function openEdit(row) {
+    editingRequest.value = row;
+    selectedEmployee.value = {
+        value: row.employee.id,
+        label: `${row.employee.nip} - ${row.employee.name}`,
+    };
+    attachmentFile.value = null;
+    form.clearErrors();
+    form.karyawan_id = row.employee.id;
+    form.type = row.type;
+    form.starts_on = row.starts_on;
+    form.ends_on = row.ends_on;
+    form.reason = row.reason;
+    form.notes = row.notes ?? "";
+    form.attachment = null;
+    attachmentInputKey.value++;
+    dialogVisible.value = true;
+}
+
+function updateEmployee(employee) {
+    selectedEmployee.value = employee;
+    form.karyawan_id = employee?.value ?? null;
+}
+
+function chooseAttachment(event) {
+    attachmentFile.value = event.target.files?.[0] ?? null;
+    form.attachment = attachmentFile.value;
+}
+
+function save() {
+    const options = {
+        forceFormData: true,
+        preserveScroll: true,
+        onSuccess: () => {
+            dialogVisible.value = false;
+        },
+    };
+
+    if (editingRequest.value) {
+        form.transform((data) => ({
+            ...data,
+            _method: "put",
+        })).post(route("admin.leave-requests.update", editingRequest.value.id), options);
+
+        return;
+    }
+
+    form.transform((data) => data).post(route("admin.leave-requests.store"), options);
+}
+
+function removeRequest(row) {
+    confirm.require({
+        message: `Hapus ${row.type_label.toLocaleLowerCase("id-ID")} ${row.employee.name} tanggal ${formatDate(row.starts_on)} - ${formatDate(row.ends_on)}? Attendance terkait juga akan dihapus.`,
+        header: "Hapus pengajuan?",
+        icon: "pi pi-exclamation-triangle",
+        rejectLabel: "Batal",
+        acceptLabel: "Hapus",
+        rejectClass: "p-button-secondary p-button-outlined",
+        acceptClass: "p-button-danger",
+        accept: () => router.delete(
+            route("admin.leave-requests.destroy", row.id),
+            { preserveScroll: true },
+        ),
+    });
+}
+
+function applyFilters() {
+    router.get(route("admin.leave-requests.index"), {
+        search: search.value,
+        type: typeFilter.value,
+    }, {
+        preserveState: true,
+        preserveScroll: true,
+        replace: true,
+    });
+}
+
+function goToPage(page) {
+    router.get(route("admin.leave-requests.index"), {
+        search: search.value,
+        type: typeFilter.value,
+        page,
+    }, {
+        preserveState: true,
+        preserveScroll: true,
+    });
+}
+
+function formatDate(value) {
+    if (!value) {
+        return "-";
+    }
+
+    const [year, month, day] = value.split("-");
+
+    return `${day}/${month}/${year}`;
+}
+
+function typeSeverity(type) {
+    return {
+        leave: "secondary",
+        sick: "warn",
+        permission: "info",
+    }[type] || "secondary";
+}
+</script>
+
+<template>
+    <Head title="Cuti, Sakit & Izin" />
+
+    <AdminLayout>
+        <div class="space-y-6">
+            <PageHeader
+                title="Cuti, Sakit & Izin"
+                description="Input manual ketidakhadiran karyawan bulanan dan sinkronisasi ke attendance."
+                eyebrow="Employee absence"
+            >
+                <template #actions>
+                    <Button v-if="canManage" label="Tambah pengajuan" icon="pi pi-plus" @click="openCreate" />
+                </template>
+            </PageHeader>
+
+            <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+                <template #content>
+                    <form class="mb-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px_auto]" @submit.prevent="applyFilters">
+                        <InputText v-model="search" placeholder="Cari nama atau NIP karyawan" class="w-full" />
+                        <Select v-model="typeFilter" :options="filterOptions" option-label="label" option-value="value" class="w-full" />
+                        <Button type="submit" label="Cari" icon="pi pi-search" />
+                    </form>
+
+                    <DataTable :value="leaveRequests.data" scrollable>
+                        <template #empty>
+                            <EmptyState title="Belum ada pengajuan" description="Tambahkan Cuti, Sakit, atau Izin untuk karyawan bulanan." icon="pi pi-calendar-plus" />
+                        </template>
+                        <Column header="Karyawan" frozen style="min-width: 230px">
+                            <template #body="{ data }">
+                                <p class="font-semibold text-slate-900 dark:text-white">{{ data.employee.name }}</p>
+                                <p class="mt-0.5 text-xs text-slate-500">{{ data.employee.nip }} · {{ data.employee.company || "Tanpa Company" }}</p>
+                                <p class="text-[11px] text-slate-400">{{ data.employee.department || "-" }} · {{ data.employee.position || "-" }}</p>
+                            </template>
+                        </Column>
+                        <Column header="Jenis" style="min-width: 110px">
+                            <template #body="{ data }">
+                                <Tag :value="data.type_label" :severity="typeSeverity(data.type)" />
+                            </template>
+                        </Column>
+                        <Column header="Tanggal" style="min-width: 190px">
+                            <template #body="{ data }">
+                                {{ formatDate(data.starts_on) }}
+                                <span v-if="data.starts_on !== data.ends_on"> - {{ formatDate(data.ends_on) }}</span>
+                            </template>
+                        </Column>
+                        <Column field="total_days" header="Hari kerja" style="min-width: 100px" />
+                        <Column header="Alasan" style="min-width: 240px">
+                            <template #body="{ data }">
+                                <p class="line-clamp-2">{{ data.reason }}</p>
+                                <p v-if="data.notes" class="mt-1 line-clamp-1 text-xs text-slate-400">{{ data.notes }}</p>
+                            </template>
+                        </Column>
+                        <Column header="Lampiran" style="min-width: 150px">
+                            <template #body="{ data }">
+                                <a
+                                    v-if="data.attachment_url"
+                                    :href="data.attachment_url"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="inline-flex items-center gap-1 text-xs font-semibold text-sky-600 hover:underline dark:text-sky-300"
+                                >
+                                    <i class="pi pi-paperclip" />
+                                    {{ data.attachment_name || "Lihat lampiran" }}
+                                </a>
+                                <span v-else class="text-xs text-slate-400">-</span>
+                            </template>
+                        </Column>
+                        <Column header="Diinput" style="min-width: 150px">
+                            <template #body="{ data }">
+                                <p class="text-xs font-medium text-slate-600 dark:text-slate-300">{{ data.created_by || "-" }}</p>
+                            </template>
+                        </Column>
+                        <Column v-if="canManage" header="Aksi" style="width: 110px" align-frozen="right">
+                            <template #body="{ data }">
+                                <div class="flex justify-end gap-1">
+                                    <Button icon="pi pi-pencil" text rounded severity="secondary" aria-label="Edit pengajuan" @click="openEdit(data)" />
+                                    <Button icon="pi pi-trash" text rounded severity="danger" aria-label="Hapus pengajuan" @click="removeRequest(data)" />
+                                </div>
+                            </template>
+                        </Column>
+                    </DataTable>
+
+                    <div v-if="leaveRequests.last_page > 1" class="mt-4 flex items-center justify-between gap-3">
+                        <p class="text-xs text-slate-500">
+                            Halaman {{ leaveRequests.current_page }} dari {{ leaveRequests.last_page }}
+                        </p>
+                        <div class="flex gap-2">
+                            <Button label="Sebelumnya" size="small" severity="secondary" outlined :disabled="leaveRequests.current_page <= 1" @click="goToPage(leaveRequests.current_page - 1)" />
+                            <Button label="Berikutnya" size="small" severity="secondary" outlined :disabled="leaveRequests.current_page >= leaveRequests.last_page" @click="goToPage(leaveRequests.current_page + 1)" />
+                        </div>
+                    </div>
+                </template>
+            </Card>
+        </div>
+
+        <Dialog
+            v-model:visible="dialogVisible"
+            modal
+            :header="editingRequest ? 'Edit pengajuan' : 'Tambah pengajuan'"
+            class="w-full max-w-2xl"
+        >
+            <form class="space-y-4" @submit.prevent="save">
+                <FormField label="Karyawan bulanan" :error="form.errors.karyawan_id" required>
+                    <EmployeeAutocomplete
+                        :model-value="selectedEmployee"
+                        payroll-method="monthly"
+                        placeholder="Cari karyawan aktif bulanan"
+                        @update:model-value="updateEmployee"
+                    />
+                </FormField>
+                <div class="grid gap-4 sm:grid-cols-3">
+                    <FormField label="Jenis" :error="form.errors.type" required>
+                        <Select v-model="form.type" :options="types" option-label="label" option-value="value" class="w-full" />
+                    </FormField>
+                    <FormField label="Tanggal mulai" :error="form.errors.starts_on" required>
+                        <InputText v-model="form.starts_on" type="date" class="w-full" />
+                    </FormField>
+                    <FormField label="Tanggal selesai" :error="form.errors.ends_on" required>
+                        <InputText v-model="form.ends_on" type="date" class="w-full" />
+                    </FormField>
+                </div>
+                <FormField label="Alasan" :error="form.errors.reason" required>
+                    <Textarea v-model="form.reason" rows="3" class="w-full" placeholder="Alasan cuti, sakit, atau izin" />
+                </FormField>
+                <FormField label="Catatan tambahan" :error="form.errors.notes">
+                    <Textarea v-model="form.notes" rows="2" class="w-full" placeholder="Opsional" />
+                </FormField>
+                <FormField label="Lampiran" :error="form.errors.attachment" hint="Opsional. JPG, PNG, atau PDF maksimal 5 MB.">
+                    <input
+                        :key="attachmentInputKey"
+                        type="file"
+                        accept=".jpg,.jpeg,.png,.pdf"
+                        class="block w-full cursor-pointer rounded-xl border border-dashed border-slate-300 bg-white px-4 py-4 text-sm text-slate-600 file:mr-4 file:cursor-pointer file:rounded-lg file:border-0 file:bg-slate-900 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:file:bg-slate-100 dark:file:text-slate-900"
+                        @change="chooseAttachment"
+                    />
+                    <p v-if="editingRequest?.attachment_name" class="mt-2 text-xs text-slate-500">
+                        Lampiran saat ini: {{ editingRequest.attachment_name }}. Pilih file baru untuk mengganti.
+                    </p>
+                </FormField>
+                <p class="rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs leading-5 text-sky-800 dark:border-sky-500/20 dark:bg-sky-500/5 dark:text-sky-200">
+                    Hari Minggu dan libur nasional dilewati. Attendance yang sudah ada pada tanggal terpilih akan menolak proses simpan.
+                </p>
+                <div class="flex justify-end gap-2 pt-2">
+                    <Button type="button" label="Batal" severity="secondary" text @click="dialogVisible = false" />
+                    <Button type="submit" label="Simpan" icon="pi pi-check" :loading="form.processing" />
+                </div>
+            </form>
+        </Dialog>
+    </AdminLayout>
+</template>

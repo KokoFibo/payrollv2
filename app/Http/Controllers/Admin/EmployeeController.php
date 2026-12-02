@@ -15,16 +15,20 @@ use App\Models\Jabatan;
 use App\Models\JobGrade;
 use App\Models\Karyawan;
 use App\Support\AdminSalaryVisibility;
+use App\Support\DashboardMetricsService;
 use App\Support\KaryawanOptions;
 use App\Support\Payroll\EmployeeDocumentStorage;
 use App\Support\Payroll\KaryawanExcelExporter;
 use App\Support\Payroll\KaryawanExcelKhususExporter;
+use App\Support\Payroll\PayrollService;
+use App\Support\Payroll\SalaryAdjustmentHistoryService;
 use App\Support\PayrollCompanyContext;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -69,6 +73,9 @@ class EmployeeController extends Controller
         private readonly AdminSalaryVisibility $salaryVisibility,
         private readonly PayrollCompanyContext $companies,
         private readonly EmployeeDocumentStorage $documents,
+        private readonly DashboardMetricsService $metrics,
+        private readonly SalaryAdjustmentHistoryService $salaryHistory,
+        private readonly PayrollService $payrollService,
     ) {}
 
     public function index(Request $request): Response
@@ -126,6 +133,8 @@ class EmployeeController extends Controller
 
         return Inertia::render('Employees/Index', [
             'karyawans' => $karyawans,
+            'bankAccountAudit' => $this->metrics->bankAccountAudit(),
+            'canManageSalaryAdjustment' => $request->user()->can('manage-salary-adjustments'),
             'incompleteEmployees' => $incompleteEmployees,
             'filters' => $filters,
             'filterOptions' => [
@@ -162,10 +171,15 @@ class EmployeeController extends Controller
         Gate::authorize('viewAny', Karyawan::class);
 
         $search = trim((string) $request->query('search', ''));
+        $payrollMethod = trim((string) $request->query('payroll_method', ''));
 
         $employees = Karyawan::query()
             ->select(['id', 'nip', 'nama'])
             ->whereIn('status_karyawan', KaryawanStatus::valuesForFilter('active'))
+            ->when(
+                $payrollMethod === PayrollMethod::Monthly->value,
+                fn (Builder $query) => $query->where('metode_penggajian', PayrollMethod::Monthly->value),
+            )
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $query) use ($search): void {
                     $query->where('nama', 'like', "%{$search}%")
@@ -306,6 +320,12 @@ class EmployeeController extends Controller
 
     public function update(SaveKaryawanRequest $request, Karyawan $karyawan): RedirectResponse
     {
+        $salaryBefore = $karyawan->only([
+            'gaji_pokok',
+            'gaji_overtime',
+            'thr_amount',
+            'thr_period',
+        ]);
         $attributes = $this->normalizedAttributes($request->validated());
         $attributes['company_id'] = $this->companies->company()?->id
             ?? (int) $attributes['company_id'];
@@ -317,11 +337,22 @@ class EmployeeController extends Controller
             ];
         }
 
-        $karyawan->update([
-            ...$attributes,
-            'outsource' => karyawan_outsource(),
-            'tanggal_update' => now()->toDateString(),
-        ]);
+        DB::transaction(function () use ($attributes, $karyawan, $request, $salaryBefore): void {
+            $karyawan->update([
+                ...$attributes,
+                'outsource' => karyawan_outsource(),
+                'tanggal_update' => now()->toDateString(),
+            ]);
+            $this->salaryHistory->recordEmployeeEdit(
+                $karyawan->refresh(),
+                $salaryBefore,
+                $request->user(),
+            );
+        });
+
+        if ($karyawan->only(array_keys($salaryBefore)) !== $salaryBefore) {
+            $this->payrollService->refreshDraftPeriods();
+        }
 
         return redirect()
             ->route('admin.employees.index')
@@ -708,6 +739,7 @@ class EmployeeController extends Controller
             'alamat_tinggal_sekarang', 'nama_bank', 'nomor_rekening', 'no_npwp', 'ptkp',
             'nama_contact_darurat', 'nama_contact_darurat_2', 'contact_darurat_1',
             'contact_darurat_2', 'hubungan_1', 'hubungan_2', 'jurusan', 'nama_kampus',
+            'thr_period',
         ] as $field) {
             if (isset($attributes[$field]) && trim((string) $attributes[$field]) === '') {
                 $attributes[$field] = null;
@@ -716,7 +748,7 @@ class EmployeeController extends Controller
 
         foreach ([
             'gaji_pokok', 'gaji_tetap', 'gaji_overtime', 'gaji_shift_malam_satpam',
-            'bonus', 'tunjangan_jabatan', 'tunjangan_bahasa', 'tunjangan_skill',
+            'bonus', 'thr_amount', 'tunjangan_jabatan', 'tunjangan_bahasa', 'tunjangan_skill',
             'tunjangan_lembur_sabtu', 'tunjangan_lama_kerja', 'tunjangan_housing',
             'iuran_air', 'denda', 'iuran_locker', 'gaji_bpjs',
         ] as $field) {

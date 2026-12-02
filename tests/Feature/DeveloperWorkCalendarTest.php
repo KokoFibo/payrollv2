@@ -12,18 +12,19 @@ use App\Models\SpecialWorkSchedule;
 use App\Models\User;
 use App\Support\Attendance\AttendanceScheduleResolver;
 use App\Support\Attendance\CalendarOverrideResolver;
+use App\Support\Attendance\NationalHolidayResolver;
 use App\Support\Attendance\SpecialWorkScheduleResolver;
 use Carbon\CarbonImmutable;
 
-test('developer can create update and delete national holidays', function () {
-    $developer = User::factory()->create(['role' => 8]);
+test('admin can create update and delete national holidays', function () {
+    $admin = User::factory()->create(['role' => 5]);
 
-    $this->actingAs($developer)
-        ->post(route('admin.developer-settings.national-holidays.store'), [
+    $this->actingAs($admin)
+        ->post(route('admin.holidays.store'), [
             'name' => 'Libur Tahun Baru',
             'starts_on' => '2027-01-01',
             'ends_on' => '2027-01-03',
-            'total_days' => null,
+            'is_active' => true,
         ])
         ->assertRedirect();
 
@@ -32,11 +33,12 @@ test('developer can create update and delete national holidays', function () {
     expect($holiday->name)->toBe('Libur Tahun Baru')
         ->and($holiday->total_days)->toBe(3);
 
-    $this->actingAs($developer)
-        ->put(route('admin.developer-settings.national-holidays.update', $holiday), [
+    $this->actingAs($admin)
+        ->put(route('admin.holidays.update', $holiday), [
             'name' => 'Libur Tahun Baru Diperbarui',
             'starts_on' => '2027-01-01',
             'ends_on' => '2027-01-02',
+            'is_active' => true,
         ])
         ->assertRedirect();
 
@@ -44,15 +46,15 @@ test('developer can create update and delete national holidays', function () {
         ->name->toBe('Libur Tahun Baru Diperbarui')
         ->total_days->toBe(2);
 
-    $this->actingAs($developer)
-        ->delete(route('admin.developer-settings.national-holidays.destroy', $holiday))
+    $this->actingAs($admin)
+        ->delete(route('admin.holidays.destroy', $holiday))
         ->assertRedirect();
 
     $this->assertModelMissing($holiday);
 });
 
 test('adding a one-day national holiday recalculates attendance into holiday fields', function () {
-    $developer = User::factory()->create(['role' => 8]);
+    $admin = User::factory()->create(['role' => 5]);
     $importer = User::factory()->create(['role' => 5]);
     $department = Department::factory()->create(['name' => 'Production']);
     $position = Jabatan::factory()->create(['name' => 'General Worker']);
@@ -77,11 +79,12 @@ test('adding a one-day national holiday recalculates attendance into holiday fie
         'recorded_by' => $importer->id,
     ]);
 
-    $this->actingAs($developer)
-        ->post(route('admin.developer-settings.national-holidays.store'), [
+    $this->actingAs($admin)
+        ->post(route('admin.holidays.store'), [
             'name' => 'Hari Libur Satu Hari',
             'starts_on' => '2026-11-19',
             'ends_on' => null,
+            'is_active' => true,
         ])
         ->assertRedirect();
 
@@ -590,12 +593,38 @@ test('special schedule stores flexible break shifts and overtime times', functio
         ->and($resolved->expectedOvertimeStart?->format('H:i'))->toBe('17:00');
 });
 
-test('non developers cannot manage work calendar data', function () {
+test('inactive national holiday does not affect attendance', function () {
     $admin = User::factory()->create(['role' => 5]);
 
     $this->actingAs($admin)
-        ->post(route('admin.developer-settings.national-holidays.store'), [
+        ->post(route('admin.holidays.store'), [
+            'name' => 'Libur Nonaktif',
+            'starts_on' => '2027-02-05',
+            'ends_on' => null,
+            'is_active' => false,
+        ])
+        ->assertRedirect();
+
+    expect(app(NationalHolidayResolver::class)->findFor(CarbonImmutable::parse('2027-02-05')))
+        ->toBeNull();
+});
+
+test('super admin can view holidays without mutating them', function () {
+    $superAdmin = User::factory()->create(['role' => 7]);
+    $this->withoutVite();
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.holidays.index'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('HolidayIndex')
+            ->where('canManage', false));
+
+    $this->actingAs($superAdmin)
+        ->post(route('admin.holidays.store'), [
             'name' => 'Tidak Boleh',
+            'starts_on' => '2027-01-01',
+            'is_active' => true,
         ])
         ->assertForbidden();
 });

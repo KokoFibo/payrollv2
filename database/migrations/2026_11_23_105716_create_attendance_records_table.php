@@ -13,6 +13,7 @@ return new class extends Migration
             $table->foreignId('karyawan_id')->constrained('karyawans')->cascadeOnDelete();
             $table->foreignId('attendance_import_id')->nullable()->constrained('attendance_imports')->nullOnDelete();
             $table->foreignId('calendar_override_id')->nullable()->constrained('calendar_overrides')->nullOnDelete();
+            $table->unsignedBigInteger('leave_request_id')->nullable()->index();
             $table->date('attendance_date');
             $table->string('status', 32);
             $table->string('shift', 16)->nullable();

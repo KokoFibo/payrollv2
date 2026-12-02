@@ -149,6 +149,8 @@ function date(value) {
                                 <div><dt class="text-xs text-slate-400">Metode</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(employee.metode_penggajian) }}</dd></div>
                                 <div><dt class="text-xs text-slate-400">Gaji pokok</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ salaryRestricted ? '••••••' : money(employee.gaji_pokok) }}</dd></div>
                                 <div><dt class="text-xs text-slate-400">Gaji overtime</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ money(employee.gaji_overtime) }}</dd></div>
+                                <div><dt class="text-xs text-slate-400">THR</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ money(employee.thr_amount) }}</dd></div>
+                                <div><dt class="text-xs text-slate-400">Periode THR</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(employee.thr_period) }}</dd></div>
                                 <div><dt class="text-xs text-slate-400">Bank</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(employee.nama_bank) }}</dd></div>
                                 <div><dt class="text-xs text-slate-400">Nomor rekening</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(employee.nomor_rekening) }}</dd></div>
                                 <div><dt class="text-xs text-slate-400">NPWP</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(employee.no_npwp) }}</dd></div>

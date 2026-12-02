@@ -4,6 +4,7 @@ import { computed, ref } from "vue";
 const props = defineProps({
     modelValue: { type: Object, default: null },
     placeholder: { type: String, default: "Cari nama atau ID karyawan" },
+    payrollMethod: { type: String, default: "" },
 });
 
 const emit = defineEmits(["update:modelValue"]);
@@ -28,7 +29,7 @@ async function search(event) {
 
     try {
         const response = await fetch(
-            `${route("admin.employees.options")}?search=${encodeURIComponent(query)}`,
+            `${route("admin.employees.options")}?search=${encodeURIComponent(query)}&payroll_method=${encodeURIComponent(props.payrollMethod)}`,
             {
                 headers: {
                     Accept: "application/json",

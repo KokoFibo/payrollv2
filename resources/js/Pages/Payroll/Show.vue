@@ -102,6 +102,7 @@ function statusSeverity(status) {
                         <Column header="Gaji Pokok" style="min-width: 135px"><template #body="{ data }">{{ currency.format(data.base_salary) }}</template></Column>
                         <Column header="Overtime" style="min-width: 125px"><template #body="{ data }">{{ currency.format(data.overtime_salary) }}</template></Column>
                         <Column header="Tunjangan" style="min-width: 125px"><template #body="{ data }">{{ currency.format(data.allowances) }}</template></Column>
+                        <Column header="THR" style="min-width: 120px"><template #body="{ data }">{{ currency.format(data.thr_salary) }}</template></Column>
                         <Column header="Bonus" style="min-width: 180px">
                             <template #body="{ data }">
                                 <p class="font-semibold">{{ currency.format(data.bonus) }}</p>

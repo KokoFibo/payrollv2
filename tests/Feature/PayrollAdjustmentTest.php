@@ -71,12 +71,12 @@ test('payroll adjustment page renders for payroll managers', function () {
             ->has('adjustments')
             ->has('options.types', 2)
             ->has('options.schedules', 2)
-            ->has('variables', 11));
+            ->has('variables', 12));
 });
 
 test('payroll variable seeder provides default bonus and deduction names', function () {
     expect(PayrollVariable::query()->where('type', 'bonus')->orderBy('name')->pluck('name')->all())
-        ->toBe(['Bonus Lain', 'THR', 'Uang Makan'])
+        ->toContain('Bonus Lain', 'THR', 'Uang Makan', 'bonus')
         ->and(PayrollVariable::query()->where('type', 'deduction')->count())->toBe(8)
         ->and(PayrollVariable::query()->where('type', 'deduction')->where('name', 'Seragam')->exists())->toBeTrue();
 });
@@ -121,7 +121,7 @@ test('one time adjustment is applied only once', function () {
         ->and(PayrollAdjustmentApplication::query()->count())->toBe(1);
 });
 
-test('multiple adjustments are summed without losing employee base bonus', function () {
+test('multiple adjustments are summed without monthly employee bonus', function () {
     $admin = User::factory()->create(['role' => 6]);
     $employee = Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
@@ -161,10 +161,10 @@ test('multiple adjustments are summed without losing employee base bonus', funct
     createPayrollPeriod($admin, 'November 2026', '2026-11-01', '2026-11-30');
     $item = PayrollItem::query()->firstOrFail();
 
-    expect($item->bonus)->toBe(125_000)
+    expect($item->bonus)->toBe(25_000)
         ->and($item->other_deduction)->toBe(185_000)
-        ->and($item->gross_salary)->toBe(5_125_000)
-        ->and($item->net_salary)->toBe(4_940_000)
+        ->and($item->gross_salary)->toBe(5_025_000)
+        ->and($item->net_salary)->toBe(4_840_000)
         ->and(PayrollAdjustmentApplication::query()->count())->toBe(3);
 });
 

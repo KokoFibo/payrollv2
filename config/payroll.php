@@ -3,6 +3,7 @@
 return [
     'company_code' => env('PAYROLL_COMPANY_CODE', 'factory'),
     'company_name' => env('PAYROLL_COMPANY_NAME', 'Yifang Factory'),
+    'seed_user_password' => env('PAYROLL_SEED_USER_PASSWORD', '12345678'),
     'currency' => 'IDR',
     'files' => [
         'visibility' => env('PAYROLL_FILE_VISIBILITY', 'private'),

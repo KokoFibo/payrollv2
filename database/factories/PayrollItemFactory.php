@@ -37,6 +37,7 @@ class PayrollItemFactory extends Factory
             'night_shift_salary' => $nightShiftSalary,
             'allowances' => $allowances,
             'bonus' => $bonus,
+            'thr_salary' => 0,
             'gross_salary' => $grossSalary,
             'bpjs_deduction' => $bpjsDeduction,
             'water_fee' => $waterFee,

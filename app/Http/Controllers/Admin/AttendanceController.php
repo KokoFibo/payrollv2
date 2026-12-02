@@ -254,7 +254,7 @@ class AttendanceController extends Controller
             'stats' => [
                 'present' => $this->dayQuery($attendanceDate)->whereIn('status', ['present', 'remote'])->count(),
                 'late' => $this->dayQuery($attendanceDate)->where('status', 'late')->count(),
-                'leave' => $this->dayQuery($attendanceDate)->whereIn('status', ['leave', 'sick'])->count(),
+                'leave' => $this->dayQuery($attendanceDate)->whereIn('status', ['leave', 'sick', 'permission'])->count(),
                 'overtimeHours' => round(
                     (float) $this->dayQuery($attendanceDate)->sum('overtime_hours')
                     + (float) $this->dayQuery($attendanceDate)->sum('holiday_overtime_hours'),
@@ -342,6 +342,12 @@ class AttendanceController extends Controller
     {
         Gate::authorize('manage-payroll');
 
+        if ($attendance->leave_request_id !== null) {
+            return back()->withErrors([
+                'attendance' => 'Attendance ini berasal dari pengajuan Cuti, Sakit, atau Izin. Ubah melalui menu Cuti & Izin.',
+            ]);
+        }
+
         $validated = $this->validateRecord($request, $attendance);
         $attendance->update([
             ...$validated,
@@ -358,6 +364,12 @@ class AttendanceController extends Controller
     public function destroy(AttendanceRecord $attendance): RedirectResponse
     {
         Gate::authorize('manage-payroll');
+
+        if ($attendance->leave_request_id !== null) {
+            return back()->withErrors([
+                'attendance' => 'Attendance ini berasal dari pengajuan Cuti, Sakit, atau Izin. Hapus melalui menu Cuti & Izin.',
+            ]);
+        }
 
         $attendance->delete();
 
@@ -440,6 +452,13 @@ class AttendanceController extends Controller
         $records = $this->dayQuery($validated['attendance_date'])
             ->with('karyawan')
             ->get();
+
+        if ($records->contains(fn (AttendanceRecord $record): bool => $record->leave_request_id !== null)) {
+            return back()->withErrors([
+                'attendance_date' => 'Tanggal ini memiliki attendance dari pengajuan Cuti, Sakit, atau Izin. Hapus pengajuannya terlebih dahulu.',
+            ]);
+        }
+
         $records->each->delete();
         $deletedCount = $records->count();
 
@@ -479,6 +498,13 @@ class AttendanceController extends Controller
             ->where('karyawan_id', $employee->id)
             ->whereDate('attendance_date', $validated['attendance_date'])
             ->first();
+
+        if ($existingRecord?->leave_request_id !== null) {
+            return back()->withErrors([
+                'attendance' => 'Attendance ini berasal dari pengajuan Cuti, Sakit, atau Izin. Ubah melalui menu Cuti & Izin.',
+            ]);
+        }
+
         $recordEditor->save(
             $employee,
             CarbonImmutable::parse($validated['attendance_date']),
@@ -682,7 +708,7 @@ class AttendanceController extends Controller
 
         $attendanceRows = AttendanceRecord::query()
             ->where('attendance_date', $attendanceDate)
-            ->whereIn('status', ['leave', 'sick', 'absent'])
+            ->whereIn('status', ['leave', 'sick', 'permission', 'absent'])
             ->whereHas('karyawan', $employeeFilters)
             ->with([
                 'karyawan:id,nip,nama,company_id,directorate_id,department_id,jabatan_id',
@@ -814,7 +840,7 @@ class AttendanceController extends Controller
     {
         $records = AttendanceRecord::query()
             ->where('attendance_date', $attendanceDate)
-            ->whereIn('status', ['leave', 'sick', 'absent'])
+            ->whereIn('status', ['leave', 'sick', 'permission', 'absent'])
             ->count();
         $withoutRecords = Karyawan::query()
             ->whereIn('status_karyawan', KaryawanStatus::valuesForFilter('active'))

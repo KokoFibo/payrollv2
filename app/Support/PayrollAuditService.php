@@ -55,6 +55,8 @@ class PayrollAuditService
         'gaji_pokok' => 'Gaji pokok',
         'gaji_tetap' => 'Gaji tetap',
         'gaji_overtime' => 'Gaji overtime',
+        'thr_amount' => 'THR',
+        'thr_period' => 'Periode THR',
         'gaji_shift_malam_satpam' => 'Gaji shift malam',
         'bonus' => 'Bonus',
         'tunjangan_jabatan' => 'Tunjangan jabatan',

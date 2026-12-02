@@ -21,6 +21,7 @@ class NationalHolidayFactory extends Factory
         $endsOn = (clone $startsOn)->modify('+'.fake()->numberBetween(0, 3).' days');
 
         return [
+            'country_code' => 'ID',
             'name' => fake()->randomElement([
                 'Hari Kemerdekaan',
                 'Hari Raya Idul Fitri',
@@ -29,7 +30,11 @@ class NationalHolidayFactory extends Factory
             ]),
             'starts_on' => $startsOn,
             'ends_on' => $endsOn,
+            'year' => (int) $startsOn->format('Y'),
             'total_days' => $startsOn->diff($endsOn)->days + 1,
+            'is_active' => true,
+            'source' => 'Factory',
+            'source_url' => null,
         ];
     }
 }

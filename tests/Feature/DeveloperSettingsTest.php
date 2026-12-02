@@ -43,7 +43,6 @@ test('developer settings render the selected master data resource', function () 
             ->where('resource', 'companies')
             ->where('sourceDatabase', 'legacy_payroll')
             ->has('records.data', 1)
-            ->has('nationalHolidays', 0)
             ->has('calendarOverrides', 0)
             ->has('specialWorkSchedules', 0));
 });

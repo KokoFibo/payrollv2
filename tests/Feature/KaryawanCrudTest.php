@@ -9,6 +9,7 @@ use App\Models\Etnis;
 use App\Models\Jabatan;
 use App\Models\JobGrade;
 use App\Models\Karyawan;
+use App\Models\SalaryAdjustmentHistory;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -36,6 +37,11 @@ test('employee detail exposes education fields', function () {
 
 function validEmployeePayload(array $overrides = []): array
 {
+    $jobGrade = JobGrade::factory()->create([
+        'grade' => 'M5-'.Str::upper(Str::random(6)),
+        'grade_name' => 'Manager',
+    ]);
+
     return array_merge([
         'nama' => 'Budi Santoso',
         'email' => 'budi@example.com',
@@ -60,7 +66,7 @@ function validEmployeePayload(array $overrides = []): array
         'directorate_id' => Directorate::factory()->create(['name' => 'Finance Center'])->id,
         'department_id' => Department::factory()->create(['name' => 'Payroll'])->id,
         'jabatan_id' => Jabatan::factory()->create(['name' => 'Payroll Officer'])->id,
-        'job_grade_id' => JobGrade::factory()->create(['grade' => 'M5', 'grade_name' => 'Manager'])->id,
+        'job_grade_id' => $jobGrade->id,
         'nama_bank' => 'BCA',
         'nomor_rekening' => '1234567890',
         'metode_penggajian' => PayrollMethod::Monthly->value,
@@ -471,6 +477,44 @@ test('employee BRI account accepts exactly fifteen digits and remains optional',
     'fifteen digits' => ['001234567890123'],
     'empty' => [null],
 ]);
+
+test('employee edit records salary overtime and THR history without bonus', function () {
+    $admin = User::factory()->create(['role' => 6]);
+    $employee = Karyawan::factory()->create([
+        'gaji_pokok' => 5_000_000,
+        'gaji_overtime' => 500_000,
+        'bonus' => 100_000,
+        'thr_amount' => 1_000_000,
+        'thr_period' => '2026-12',
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.employees.update', $employee), validEmployeePayload([
+            'gaji_pokok' => 5_500_000,
+            'gaji_overtime' => 650_000,
+            'bonus' => 999_999,
+            'thr_amount' => 2_000_000,
+            'thr_period' => '2027-01',
+        ]))
+        ->assertRedirect(route('admin.employees.index'))
+        ->assertSessionHasNoErrors();
+
+    $history = SalaryAdjustmentHistory::query()->latest('id')->firstOrFail();
+
+    expect($history)
+        ->source->toBe('employee_edit')
+        ->old_base_salary->toBe(5_000_000)
+        ->new_base_salary->toBe(5_500_000)
+        ->base_salary_delta->toBe(500_000)
+        ->old_overtime_salary->toBe(500_000)
+        ->new_overtime_salary->toBe(650_000)
+        ->overtime_salary_delta->toBe(150_000)
+        ->old_thr_amount->toBe(1_000_000)
+        ->new_thr_amount->toBe(2_000_000)
+        ->old_thr_period->toBe('2026-12')
+        ->new_thr_period->toBe('2027-01')
+        ->bonus_amount->toBeNull();
+});
 
 test('employee email cannot collide with an application user', function () {
     $admin = User::factory()->create(['role' => 5]);
