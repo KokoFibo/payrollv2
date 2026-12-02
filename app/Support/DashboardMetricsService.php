@@ -198,4 +198,101 @@ class DashboardMetricsService
             'records' => $records,
         ];
     }
+
+    /**
+     * @return array{
+     *     missing_count: int,
+     *     duplicate_employee_count: int,
+     *     invalid_bri_count: int,
+     *     affected_employee_count: int,
+     *     employees: list<array<string, mixed>>
+     * }
+     */
+    public function bankAccountAudit(): array
+    {
+        $employees = Karyawan::query()
+            ->whereIn('status_karyawan', KaryawanStatus::valuesForFilter('active'))
+            ->with('company:id,name')
+            ->orderBy('nama')
+            ->get([
+                'id',
+                'nip',
+                'nama',
+                'company_id',
+                'nama_bank',
+                'nomor_rekening',
+            ]);
+        $accountGroups = $employees
+            ->filter(fn (Karyawan $employee): bool => trim((string) $employee->nomor_rekening) !== '')
+            ->groupBy(fn (Karyawan $employee): string => mb_strtolower(trim((string) $employee->nomor_rekening)));
+        $duplicateAccounts = $accountGroups
+            ->filter(fn ($group): bool => $group->count() > 1)
+            ->keys()
+            ->flip();
+        $missingCount = $employees
+            ->filter(fn (Karyawan $employee): bool => trim((string) $employee->nomor_rekening) === '')
+            ->count();
+        $duplicateEmployeeCount = 0;
+        $invalidBriCount = 0;
+        $rows = $employees
+            ->map(function (Karyawan $employee) use (
+                $duplicateAccounts,
+                &$duplicateEmployeeCount,
+                &$invalidBriCount,
+            ): ?array {
+                $account = trim((string) $employee->nomor_rekening);
+                $accountKey = mb_strtolower($account);
+                $issues = [];
+
+                if ($account === '') {
+                    $issues[] = [
+                        'code' => 'missing',
+                        'label' => 'Belum punya nomor rekening',
+                    ];
+                } else {
+                    if ($duplicateAccounts->has($accountKey)) {
+                        $issues[] = [
+                            'code' => 'duplicate',
+                            'label' => 'Nomor rekening duplikat',
+                        ];
+                        $duplicateEmployeeCount++;
+                    }
+
+                    if (
+                        $employee->nama_bank === 'BRI'
+                        && preg_match('/^\d{16}$/', $account) !== 1
+                    ) {
+                        $issues[] = [
+                            'code' => 'invalid_bri',
+                            'label' => 'Rekening BRI bukan 16 digit',
+                        ];
+                        $invalidBriCount++;
+                    }
+                }
+
+                if ($issues === []) {
+                    return null;
+                }
+
+                return [
+                    'id' => $employee->id,
+                    'nip' => $employee->nip,
+                    'employee_name' => $employee->nama,
+                    'company_name' => $employee->company?->name ?? 'Tanpa Company',
+                    'bank_name' => $employee->nama_bank,
+                    'account_number' => $account === '' ? null : $account,
+                    'issues' => $issues,
+                ];
+            })
+            ->filter()
+            ->values();
+
+        return [
+            'missing_count' => $missingCount,
+            'duplicate_employee_count' => $duplicateEmployeeCount,
+            'invalid_bri_count' => $invalidBriCount,
+            'affected_employee_count' => $rows->count(),
+            'employees' => $rows->all(),
+        ];
+    }
 }

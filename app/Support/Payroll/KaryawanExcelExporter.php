@@ -15,7 +15,6 @@ class KaryawanExcelExporter
     private const Headers = [
         'NIP',
         'Nama Karyawan',
-        'Nama Ibu Kandung',
         'Directorate',
         'Company',
         'Department',
@@ -38,7 +37,6 @@ class KaryawanExcelExporter
 
     private const ColumnWidths = [
         10,
-        34,
         34,
         30,
         12,
@@ -192,7 +190,6 @@ class KaryawanExcelExporter
         $values = [
             $karyawan->nip,
             $karyawan->nama,
-            $karyawan->nama_ibu_kandung,
             $karyawan->directorate?->name,
             $karyawan->company?->name,
             $karyawan->department?->name,
@@ -217,7 +214,7 @@ class KaryawanExcelExporter
 
         foreach ($values as $index => $value) {
             $reference = $this->columnName($index + 1).$rowNumber;
-            $style = $index >= 18 ? 5 : 4;
+            $style = $index >= 17 ? 5 : 4;
             $cells .= is_int($value) || is_float($value)
                 ? $this->numberCell($reference, $value, $style)
                 : $this->inlineStringCell($reference, $this->stringValue($value), $style);

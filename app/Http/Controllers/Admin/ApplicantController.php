@@ -121,13 +121,13 @@ class ApplicantController extends Controller
         return Inertia::render('ApplicantShow', [
             'applicant' => [
                 ...$applicant->only([
-                    'id', 'applicant_id', 'nama', 'nama_ibu_kandung', 'email', 'hp', 'telp',
+                    'id', 'applicant_id', 'nama', 'email', 'hp', 'telp',
                     'tempat_lahir', 'gender', 'status_pernikahan', 'golongan_darah',
                     'agama', 'etnis', 'ptkp', 'nama_contact_darurat',
                     'contact_darurat_1', 'hubungan_1', 'nama_contact_darurat_2',
                     'contact_darurat_2', 'hubungan_2', 'jenis_identitas',
                     'no_identitas', 'alamat_identitas', 'alamat_tinggal_sekarang',
-                    'pendidikan', 'jurusan', 'nama_kampus', 'created_at',
+                    'nama_bank', 'nomor_rekening', 'pendidikan', 'jurusan', 'nama_kampus', 'created_at',
                 ]),
                 'tgl_lahir' => $applicant->tgl_lahir?->toDateString(),
                 'company' => $applicant->company?->name,

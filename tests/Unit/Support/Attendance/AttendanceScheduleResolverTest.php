@@ -25,7 +25,7 @@ it('uses the saturday security night schedule', function () {
         ->expectedPunchCount->toBe(2);
 });
 
-it('uses the saturday qc aging night schedule and flags review', function () {
+it('uses the saturday qc aging night schedule without automatic review', function () {
     $schedule = (new AttendanceScheduleResolver)->resolve(
         attendanceScheduleEmployee('Quality', 'QC Aging'),
         CarbonImmutable::parse('2026-11-21'),
@@ -36,9 +36,10 @@ it('uses the saturday qc aging night schedule and flags review', function () {
         ->profile->toBe('qc_aging')
         ->shift->toBe('night')
         ->expectedCheckIn->format('H:i')->toBe('20:00')
-        ->expectedCheckOut->format('Y-m-d H:i')->toBe('2026-11-22 03:00')
+        ->expectedCheckOut->format('Y-m-d H:i')->toBe('2026-11-22 05:00')
+        ->standardWorkHours->toBe(8.0)
         ->expectedPunchCount->toBe(4)
-        ->requiresReview->toBeTrue();
+        ->requiresReview->toBeFalse();
 });
 
 it('uses the friday day schedule for general employees', function () {
@@ -108,10 +109,10 @@ it('matches the reference work schedule for every profile and shift', function (
     'security saturday night' => ['Security', 'Security', 'security', '2026-11-21', '2026-11-21 17:00:00', 'night', '2026-11-21 17:00', '2026-11-22 00:00', 6.0],
     'qc aging weekday day' => ['Quality', 'QC Aging', 'qc_aging', '2026-11-19', '2026-11-19 08:00:00', 'day', '2026-11-19 08:00', '2026-11-19 17:00', 8.0],
     'qc aging weekday night' => ['Quality', 'QC Aging', 'qc_aging', '2026-11-19', '2026-11-19 20:00:00', 'night', '2026-11-19 20:00', '2026-11-20 05:00', 8.0],
-    'qc aging friday day' => ['Quality', 'QC Aging', 'qc_aging', '2026-11-20', '2026-11-20 08:00:00', 'day', '2026-11-20 08:00', '2026-11-20 17:00', 7.5],
+    'qc aging friday day' => ['Quality', 'QC Aging', 'qc_aging', '2026-11-20', '2026-11-20 08:00:00', 'day', '2026-11-20 08:00', '2026-11-20 17:00', 8.0],
     'qc aging friday night' => ['Quality', 'QC Aging', 'qc_aging', '2026-11-20', '2026-11-20 20:00:00', 'night', '2026-11-20 20:00', '2026-11-21 05:00', 8.0],
-    'qc aging saturday day' => ['Quality', 'QC Aging', 'qc_aging', '2026-11-21', '2026-11-21 08:00:00', 'day', '2026-11-21 08:00', '2026-11-21 15:00', 6.0],
-    'qc aging saturday night' => ['Quality', 'QC Aging', 'qc_aging', '2026-11-21', '2026-11-21 20:00:00', 'night', '2026-11-21 20:00', '2026-11-22 03:00', 6.0],
+    'qc aging saturday day' => ['Quality', 'QC Aging', 'qc_aging', '2026-11-21', '2026-11-21 08:00:00', 'day', '2026-11-21 08:00', '2026-11-21 17:00', 8.0],
+    'qc aging saturday night' => ['Quality', 'QC Aging', 'qc_aging', '2026-11-21', '2026-11-21 20:00:00', 'night', '2026-11-21 20:00', '2026-11-22 05:00', 8.0],
 ]);
 
 it('uses the configured regular hours for security by day type', function (

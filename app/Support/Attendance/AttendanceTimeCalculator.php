@@ -43,10 +43,14 @@ class AttendanceTimeCalculator
             return $this->emptyResult();
         }
 
-        $completenessIssues = $this->punchCompletenessIssues($punches);
+        $completenessIssues = $this->punchCompletenessIssues($punches, $schedule->profile);
         $requiresReview = $completenessIssues !== [];
 
-        if (! isset($punches[3]) && ! isset($punches[5])) {
+        if (
+            $schedule->profile !== 'security'
+            && ! isset($punches[3])
+            && ! isset($punches[5])
+        ) {
             return $this->emptyResult(
                 $requiresReview,
                 $completenessIssues,
@@ -102,9 +106,14 @@ class AttendanceTimeCalculator
             );
         }
 
-        $nightShiftAllowance = $schedule->shift === 'night' && $workedHours > 0
-            ? 1.0
-            : 0.0;
+        $nightShiftAllowance = $this->nightShiftAllowance(
+            $schedule,
+            $firstOut,
+            $secondOut,
+            $overtimeOut,
+            $workedHours,
+            $notes,
+        );
 
         if ($nightShiftAllowance > 0) {
             $notes[] = 'Shift malam: tambahan allowance 1 jam lembur.';
@@ -170,20 +179,18 @@ class AttendanceTimeCalculator
     /**
      * @param  array<int, array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}|null>  $punches
      */
-    public function hasCompleteEntryAndExit(array $punches): bool
+    public function hasCompleteEntryAndExit(array $punches, ?string $profile = null): bool
     {
-        return $this->punchCompletenessIssues($punches) === [];
+        return $this->punchCompletenessIssues($punches, $profile) === [];
     }
 
     /**
      * @param  array<int, array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}|null>  $punches
      * @return list<string>
      */
-    public function punchCompletenessIssues(array $punches): array
+    public function punchCompletenessIssues(array $punches, ?string $profile = null): array
     {
         $issues = [];
-        $breakOutMissing = ! isset($punches[1]);
-        $breakInMissing = ! isset($punches[2]);
         $overtimeInMissing = ! isset($punches[4]);
         $overtimeOutMissing = ! isset($punches[5]);
 
@@ -191,12 +198,26 @@ class AttendanceTimeCalculator
             $issues[] = 'Punch masuk belum tersedia.';
         }
 
-        if (! isset($punches[3])) {
-            $issues[] = 'Punch keluar reguler (second out) belum tersedia.';
-        }
+        if ($profile === 'security') {
+            if (
+                ! isset($punches[1])
+                && ! isset($punches[3])
+                && ! isset($punches[5])
+            ) {
+                $issues[] = 'Punch keluar Security belum tersedia.';
+            }
+        } else {
+            if (! isset($punches[1])) {
+                $issues[] = 'Punch keluar istirahat (first out) belum tersedia.';
+            }
 
-        if ($breakOutMissing !== $breakInMissing) {
-            $issues[] = 'Pasangan keluar dan masuk istirahat tidak lengkap.';
+            if (! isset($punches[2])) {
+                $issues[] = 'Punch masuk istirahat (second in) belum tersedia.';
+            }
+
+            if (! isset($punches[3])) {
+                $issues[] = 'Punch keluar reguler (second out) belum tersedia.';
+            }
         }
 
         if ($overtimeInMissing !== $overtimeOutMissing) {
@@ -391,6 +412,17 @@ class AttendanceTimeCalculator
         array &$notes,
         bool &$requiresReview,
     ): float {
+        if ($schedule->profile === 'qc_aging') {
+            return $this->qcAgingOvertimeHours(
+                $schedule,
+                $secondOut,
+                $overtimeIn,
+                $overtimeOut,
+                $notes,
+                $requiresReview,
+            );
+        }
+
         $overtimeHours = 0.0;
         $overtimeBoundary = $this->maximum(
             $schedule->expectedCheckOut,
@@ -420,6 +452,74 @@ class AttendanceTimeCalculator
         }
 
         return $overtimeHours;
+    }
+
+    /**
+     * @param  list<string>  $notes
+     */
+    private function qcAgingOvertimeHours(
+        AttendanceSchedule $schedule,
+        ?CarbonImmutable $secondOut,
+        ?CarbonImmutable $overtimeIn,
+        ?CarbonImmutable $overtimeOut,
+        array &$notes,
+        bool &$requiresReview,
+    ): float {
+        $hasOvertimePair = $overtimeIn !== null && $overtimeOut !== null;
+        $incompleteOvertimePair = ($overtimeIn === null) !== ($overtimeOut === null);
+        $latestOut = $hasOvertimePair
+            ? $overtimeOut
+            : $this->latestPunch($secondOut, $overtimeOut);
+
+        if ($incompleteOvertimePair) {
+            $notes[] = 'Pasangan masuk dan keluar lembur QC Aging tidak lengkap.';
+            $requiresReview = true;
+        }
+
+        if ($latestOut === null) {
+            return 0.0;
+        }
+
+        $overtimeStart = $schedule->shift === 'day' && $hasOvertimePair
+            ? $schedule->expectedCheckOut->addHour()
+            : $schedule->expectedCheckOut;
+        $notes[] = $hasOvertimePair
+            ? 'QC Aging: lembur dengan pasangan OT dihitung mulai '
+                .$overtimeStart->format('H:i').'.'
+            : 'QC Aging: lembur tanpa pasangan OT dihitung mulai '
+                .$overtimeStart->format('H:i').'.';
+
+        return $this->floorToHalfHour(
+            $this->hoursBetween($overtimeStart, $latestOut),
+        );
+    }
+
+    /**
+     * @param  list<string>  $notes
+     */
+    private function nightShiftAllowance(
+        AttendanceSchedule $schedule,
+        ?CarbonImmutable $firstOut,
+        ?CarbonImmutable $secondOut,
+        ?CarbonImmutable $overtimeOut,
+        float $workedHours,
+        array &$notes,
+    ): float {
+        if ($schedule->shift !== 'night' || $workedHours <= 0) {
+            return 0.0;
+        }
+
+        if (in_array($schedule->profile, ['security', 'qc_aging'], true)) {
+            $lastOut = $this->latestPunch($firstOut, $secondOut, $overtimeOut);
+
+            if ($lastOut === null || $lastOut->lessThan($schedule->expectedCheckOut)) {
+                $notes[] = 'Allowance shift malam tidak diberikan karena checkout sebelum jadwal pulang.';
+
+                return 0.0;
+            }
+        }
+
+        return 1.0;
     }
 
     private function roundOvertimeStart(CarbonImmutable $overtimeStart): CarbonImmutable

@@ -18,7 +18,6 @@ use Illuminate\Support\Str;
     'nip',
     'source_applicant_id',
     'nama',
-    'nama_ibu_kandung',
     'email',
     'hp',
     'telepon',

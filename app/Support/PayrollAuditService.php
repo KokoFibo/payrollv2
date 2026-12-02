@@ -49,7 +49,6 @@ class PayrollAuditService
         'tanggal_bergabung' => 'Tanggal bergabung',
         'tanggal_resigned' => 'Tanggal resigned',
         'tanggal_blacklist' => 'Tanggal blacklist',
-        'nama_ibu_kandung' => 'Nama ibu kandung',
         'nama_bank' => 'Nama bank',
         'nomor_rekening' => 'Nomor rekening',
         'metode_penggajian' => 'Metode penggajian',
@@ -304,7 +303,7 @@ class PayrollAuditService
 
     private function auditValue(string $field, mixed $value): mixed
     {
-        if (in_array($field, ['nama_ibu_kandung', 'no_npwp', 'nomor_rekening'], true)) {
+        if (in_array($field, ['no_npwp', 'nomor_rekening'], true)) {
             return $value === null || $value === '' ? 'Kosong' : 'Terisi';
         }
 

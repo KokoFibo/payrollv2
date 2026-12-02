@@ -14,7 +14,6 @@ return new class extends Migration
             $table->unsignedBigInteger('nip')->unique();
             $table->unsignedBigInteger('source_applicant_id')->nullable()->unique();
             $table->string('nama');
-            $table->text('nama_ibu_kandung')->nullable();
             $table->string('email')->nullable()->unique();
             $table->string('hp')->nullable();
             $table->string('telepon')->nullable();

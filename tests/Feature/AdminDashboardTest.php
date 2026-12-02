@@ -137,3 +137,53 @@ test('turnover month refresh only reloads turnover props', function () {
             ->missing('educationStats')
             ->missing('halfDayAttendance')));
 });
+
+test('dashboard reports missing duplicate and invalid BRI accounts', function () {
+    $admin = User::factory()->create(['role' => 5, 'email_verified_at' => now()]);
+    Karyawan::factory()->create([
+        'nama' => 'Missing Account',
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'nama_bank' => null,
+        'nomor_rekening' => null,
+    ]);
+    Karyawan::factory()->create([
+        'nama' => 'Invalid BRI',
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'nama_bank' => 'BRI',
+        'nomor_rekening' => '1234567890',
+    ]);
+    Karyawan::withoutEvents(function (): void {
+        Karyawan::factory()->create([
+            'nama' => 'Duplicate One',
+            'uuid' => '00000000-0000-4000-8000-000000000001',
+            'status_karyawan' => KaryawanStatus::Pkwt->value,
+            'nama_bank' => 'BCA',
+            'nomor_rekening' => '9988776655',
+            'nomor_rekening_hash' => null,
+        ]);
+        Karyawan::factory()->create([
+            'nama' => 'Duplicate Two',
+            'uuid' => '00000000-0000-4000-8000-000000000002',
+            'status_karyawan' => KaryawanStatus::Pkwtt->value,
+            'nama_bank' => 'BCA',
+            'nomor_rekening' => '9988776655',
+            'nomor_rekening_hash' => null,
+        ]);
+    });
+    Karyawan::factory()->create([
+        'nama' => 'Valid BRI',
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'nama_bank' => 'BRI',
+        'nomor_rekening' => '0012345678901234',
+    ]);
+
+    $this->actingAs($admin)
+        ->get('/admin')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('bankAccountAudit.missing_count', 1)
+            ->where('bankAccountAudit.duplicate_employee_count', 2)
+            ->where('bankAccountAudit.invalid_bri_count', 1)
+            ->where('bankAccountAudit.affected_employee_count', 4)
+            ->has('bankAccountAudit.employees', 4));
+});

@@ -115,6 +115,7 @@ class AttendanceImportService
             $duplicateCount = max(0, count($punches) - count($effectivePunches));
             $hasMissingPunch = ! $this->timeCalculator->hasCompleteEntryAndExit(
                 array_values($slotPunches),
+                $schedule->profile,
             );
             $hasDuplicatePunch = $duplicateCount > 0;
             $ignoredPunchCount = max(

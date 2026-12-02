@@ -94,6 +94,7 @@ const allModuleGuides = [
         steps: [
             "Periksa angka Employees dan jumlah karyawan aktif.",
             "Lihat Attendance Today untuk mengetahui kehadiran dan keterlambatan hari ini.",
+            "Klik Cek Nomor Rekening untuk melihat rekening kosong, duplikat, atau rekening BRI yang bukan 16 digit.",
             "Periksa Payroll Net dan daftar aktivitas terbaru.",
             "Gunakan Akses cepat untuk membuka menu yang dibutuhkan.",
         ],
@@ -134,11 +135,12 @@ const allModuleGuides = [
             "Untuk banyak karyawan, gunakan Import Excel dengan file .xlsx rekap Attendance Logs satu hari.",
             "Setelah import, periksa jumlah NIP yang tidak cocok dan punch yang belum lengkap.",
             "Gunakan filter untuk melihat karyawan terlambat atau status tertentu.",
+            "Centang Tidak Hadir untuk melihat karyawan tanpa record attendance serta record Cuti, Sakit, atau Tidak Hadir.",
             "Klik ikon pensil di samping NIP untuk mulai mengoreksi punch.",
             "Klik dan tarik pegangan di samping jam punch, lalu lepaskan pada slot tujuan. Drop ke slot kosong akan memindahkan punch; drop ke slot terisi akan menukar kedua punch.",
             "Klik ikon tempat sampah pada punch tertentu untuk menghapusnya dalam satu klik. Gunakan Undo pada notifikasi jika penghapusan keliru.",
         ],
-        note: "File import maksimal 5 MB. NIP pada Excel harus sama dengan data karyawan. Drag hanya berlaku dalam baris yang sama. Tombol Hapus Harian menghapus seluruh data pada tanggal terpilih, jadi periksa tanggal sebelum menggunakannya.",
+        note: "File import maksimal 5 MB. NIP pada Excel harus sama dengan data karyawan. First in, first out, second in, dan second out wajib untuk Produksi/Umum dan QC Aging; Security hanya wajib memiliki punch masuk dan punch keluar. Drag hanya berlaku dalam baris yang sama. Tombol Hapus Harian menghapus seluruh data pada tanggal terpilih, jadi periksa tanggal sebelum menggunakannya.",
     },
     {
         minimumRole: 5,

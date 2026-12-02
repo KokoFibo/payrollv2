@@ -110,16 +110,6 @@ class KaryawanMigrationService
             'status' => 'transformed',
             'note' => 'Nilai Perjam dinormalisasi menjadi hourly dan Perbulan menjadi monthly.',
         ],
-        'nama_ibu' => [
-            'target' => 'nama_ibu_kandung',
-            'status' => 'renamed',
-            'note' => 'Nama ibu pada data lama dipetakan ke nama_ibu_kandung.',
-        ],
-        'mother_name' => [
-            'target' => 'nama_ibu_kandung',
-            'status' => 'renamed',
-            'note' => 'Nama ibu pada data lama dipetakan ke nama_ibu_kandung.',
-        ],
         'alamat_tinggal' => [
             'target' => 'alamat_tinggal_sekarang',
             'status' => 'renamed',
@@ -175,7 +165,6 @@ class KaryawanMigrationService
      */
     private const DirectTargetFields = [
         'nama',
-        'nama_ibu_kandung',
         'email',
         'hp',
         'telepon',
@@ -545,9 +534,6 @@ class KaryawanMigrationService
         }
 
         $row['nip'] = $this->integerOrNull($sourceRow[self::LegacySourceNipField] ?? null);
-        $row['nama_ibu_kandung'] = $this->stringOrNull(
-            $sourceRow['nama_ibu_kandung'] ?? $sourceRow['nama_ibu'] ?? $sourceRow['mother_name'] ?? null,
-        );
         $row['status_karyawan'] = $row['status_karyawan'] ?: KaryawanStatus::Pkwt->value;
         $row['metode_penggajian'] = PayrollMethod::fromLegacy($row['metode_penggajian'])?->value;
         $row['company_id'] = $this->mappedReference($referenceMaps['company'] ?? [], $sourceRow['company_id'] ?? null);
@@ -1146,7 +1132,7 @@ class KaryawanMigrationService
     {
         $row['no_identitas_hash'] = karyawan_blind_index($row['no_identitas'] ?? null);
 
-        foreach (['nama_ibu_kandung', 'no_identitas', 'nomor_rekening', 'no_npwp'] as $field) {
+        foreach (['no_identitas', 'nomor_rekening', 'no_npwp'] as $field) {
             $row[$field] = $this->stringOrNull($row[$field] ?? null);
         }
 

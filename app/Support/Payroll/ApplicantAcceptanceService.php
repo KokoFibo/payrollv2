@@ -61,12 +61,6 @@ class ApplicantAcceptanceService
             ]);
         }
 
-        if (trim((string) $applicant->nama_ibu_kandung) === '') {
-            throw ValidationException::withMessages([
-                'status' => 'Nama ibu kandung applicant wajib diisi sebelum status diterima.',
-            ]);
-        }
-
         $email = mb_strtolower(trim((string) $applicant->email));
         $emailExists = Karyawan::withoutGlobalScopes()
             ->whereRaw('LOWER(email) = ?', [$email])
@@ -95,7 +89,6 @@ class ApplicantAcceptanceService
                     'id_file_karyawan' => $applicant->applicant_id,
                     'nip' => karyawan_next_nip(),
                     'nama' => $applicant->nama,
-                    'nama_ibu_kandung' => $applicant->nama_ibu_kandung,
                     'email' => $email,
                     'hp' => $applicant->hp,
                     'telepon' => $applicant->telp,
@@ -110,6 +103,8 @@ class ApplicantAcceptanceService
                     'no_identitas' => $applicant->no_identitas,
                     'alamat_identitas' => $applicant->alamat_identitas,
                     'alamat_tinggal_sekarang' => $applicant->alamat_tinggal_sekarang,
+                    'nama_bank' => $applicant->nomor_rekening ? 'BRI' : null,
+                    'nomor_rekening' => $applicant->nomor_rekening,
                     'status_karyawan' => KaryawanStatus::Pkwt,
                     'tanggal_bergabung' => $acceptedOn,
                     'company_id' => null,

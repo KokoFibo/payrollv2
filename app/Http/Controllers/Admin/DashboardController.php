@@ -59,11 +59,19 @@ class DashboardController extends Controller
             'threshold_hours' => 8,
             'records' => [],
         ];
+        $bankAccountAudit = [
+            'missing_count' => 0,
+            'duplicate_employee_count' => 0,
+            'invalid_bri_count' => 0,
+            'affected_employee_count' => 0,
+            'employees' => [],
+        ];
 
         if ($canManagePayroll) {
             $education = $metrics->educationDistribution();
             $turnover = $metrics->turnoverByCompany($month);
             $halfDayAttendance = $metrics->halfDayAttendance($month);
+            $bankAccountAudit = $metrics->bankAccountAudit();
             $stats = [
                 'employees' => Karyawan::query()->count(),
                 'activeEmployees' => Karyawan::query()
@@ -115,6 +123,7 @@ class DashboardController extends Controller
             'educationStats' => $education,
             'turnoverByCompany' => $turnover,
             'halfDayAttendance' => $halfDayAttendance,
+            'bankAccountAudit' => $bankAccountAudit,
             'permissions' => [
                 'superAdmin' => $request->user()->can('access-super-admin-dashboard'),
                 'managePayroll' => $canManagePayroll,

@@ -704,7 +704,7 @@ class EmployeeController extends Controller
     {
         foreach ([
             'email', 'hp', 'telepon', 'status_pernikahan', 'golongan_darah',
-            'agama', 'jenis_identitas', 'no_identitas', 'nama_ibu_kandung', 'alamat_identitas',
+            'agama', 'jenis_identitas', 'no_identitas', 'alamat_identitas',
             'alamat_tinggal_sekarang', 'nama_bank', 'nomor_rekening', 'no_npwp', 'ptkp',
             'nama_contact_darurat', 'nama_contact_darurat_2', 'contact_darurat_1',
             'contact_darurat_2', 'hubungan_1', 'hubungan_2', 'jurusan', 'nama_kampus',

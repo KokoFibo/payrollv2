@@ -29,3 +29,24 @@ test('guide page rejects roles without payroll access', function () {
         ->get(route('admin.guide.index'))
         ->assertForbidden();
 });
+
+test('attendance schedule guide workbook contains the QC aging rules', function () {
+    $user = User::factory()->create(['role' => 5]);
+    $response = $this->actingAs($user)
+        ->get(route('admin.attendance.schedule-guide.download'))
+        ->assertOk();
+    $path = tempnam(sys_get_temp_dir(), 'attendance-guide-');
+    file_put_contents($path, $response->baseResponse->getContent());
+    $archive = new ZipArchive;
+
+    expect($archive->open($path))->toBeTrue();
+    $sharedStrings = $archive->getFromName('xl/sharedStrings.xml');
+    $rulesSheet = $archive->getFromName('xl/worksheets/sheet2.xml');
+    $archive->close();
+    unlink($path);
+
+    expect($sharedStrings.$rulesSheet)
+        ->toContain('OT dengan pasangan mulai 18:00')
+        ->toContain('Bonus malam tidak diberikan jika pulang sebelum 05:00')
+        ->toContain('First in, first out, second in, dan second out wajib');
+});

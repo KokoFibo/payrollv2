@@ -63,11 +63,12 @@ test('accepting applicant creates employee without company and copies files', fu
     $company = createApplicantCompany('factory', 'Yifang Factory');
     $applicant = createApplicant($company, [
         'nama' => 'Accepted Candidate',
-        'nama_ibu_kandung' => 'Siti Aminah',
         'email' => 'accepted@example.com',
         'jenis_identitas' => 'Passport',
         'no_identitas' => 'A1234567',
         'etnis' => 'Jawa',
+        'nama_bank' => 'BRI',
+        'nomor_rekening' => '0012345678901234',
     ]);
 
     Storage::disk('applicant_s3')->put(
@@ -94,8 +95,9 @@ test('accepting applicant creates employee without company and copies files', fu
         ->allFiles("employees/factory/{$applicant->applicant_id}");
 
     expect($employee->nama)->toBe('Accepted Candidate')
-        ->and($employee->nama_ibu_kandung)->toBe('Siti Aminah')
         ->and($employee->email)->toBe('accepted@example.com')
+        ->and($employee->nama_bank)->toBe('BRI')
+        ->and($employee->nomor_rekening)->toBe('0012345678901234')
         ->and($employee->id_file_karyawan)->toBe($applicant->applicant_id)
         ->and($employee->tanggal_bergabung?->toDateString())->toBe('2026-11-28')
         ->and($employee->jenis_identitas)->toBe('Paspor')
@@ -114,9 +116,12 @@ test('accepting applicant creates employee without company and copies files', fu
     $rawEmployee = DB::table('karyawans')->where('id', $employee->id)->first();
 
     expect($rawApplicant->no_identitas)->toBe('A1234567')
-        ->and($rawApplicant->nama_ibu_kandung)->toBe('Siti Aminah');
+        ->and($rawApplicant->nama_bank)->toBe('BRI')
+        ->and($rawApplicant->nomor_rekening)->toBe('0012345678901234');
 
-    expect($rawEmployee->nama_ibu_kandung)->toBe('Siti Aminah')
+    expect($rawEmployee->nama_bank)->toBe('BRI')
+        ->and($rawEmployee->nomor_rekening)->toBe('0012345678901234')
+        ->and($rawEmployee->nomor_rekening_hash)->toBe(karyawan_blind_index('0012345678901234'))
         ->and($rawEmployee->no_identitas_hash)->toBe(karyawan_blind_index('A1234567'));
 
     $this->actingAs(User::factory()->create(['role' => 6]))
@@ -137,7 +142,6 @@ test('accepting applicant rejects a NIK with a prior resigned or blacklist recor
     $applicantCompany = createApplicantCompany('factory', 'Yifang Factory');
     $employee = createEmployee($company, [
         'nama' => 'Former Employee',
-        'nama_ibu_kandung' => 'Siti Aminah',
         'no_identitas' => '3273010505950001',
         'status_karyawan' => $status->value,
         'tanggal_resigned' => $status === KaryawanStatus::Resigned ? '2025-01-10' : null,
@@ -145,7 +149,6 @@ test('accepting applicant rejects a NIK with a prior resigned or blacklist recor
     ]);
     $applicant = createApplicant($applicantCompany, [
         'nama' => 'Returning Candidate',
-        'nama_ibu_kandung' => 'Siti Aminah',
         'email' => 'returning@example.com',
         'no_identitas' => '3273010505950001',
     ]);
@@ -170,7 +173,6 @@ test('accepting applicant rejects a NIK with a prior resigned or blacklist recor
 test('accepting applicant rejects a missing identity number', function () {
     $company = createApplicantCompany('factory', 'Yifang Factory');
     $applicant = createApplicant($company, [
-        'nama_ibu_kandung' => 'Siti Aminah',
         'no_identitas' => null,
     ]);
 
@@ -359,7 +361,8 @@ function prepareApplicantDatabase(): void
             $table->string($column)->nullable();
         }
         $table->text('no_identitas')->nullable();
-        $table->text('nama_ibu_kandung')->nullable();
+        $table->string('nama_bank')->nullable();
+        $table->text('nomor_rekening')->nullable();
         $table->date('tgl_lahir')->nullable();
         $table->string('ptkp')->nullable();
         $table->integer('status')->default(0);
@@ -407,8 +410,8 @@ function createApplicant(ApplicantCompany $company, array $attributes = []): App
         'applicant_id' => 'AP'.fake()->unique()->numerify('##########'),
         'email' => fake()->unique()->safeEmail(),
         'nama' => 'Candidate',
-        'nama_ibu_kandung' => 'Siti Aminah',
         'no_identitas' => fake()->unique()->numerify('################'),
+        'nomor_rekening' => null,
         'status' => 1,
         'recruitment_status' => ApplicantStatus::Applied,
         ...$attributes,

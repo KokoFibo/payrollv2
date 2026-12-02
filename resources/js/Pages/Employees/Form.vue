@@ -19,7 +19,6 @@ const section = ref("pribadi");
 
 const defaults = {
     nama: "",
-    nama_ibu_kandung: "",
     email: "",
     hp: "",
     telepon: "",
@@ -98,6 +97,18 @@ const baseSalaryField = computed(() => (
             hint: "Nominal Rupiah per bulan.",
         }
 ));
+
+const isBriBank = computed(() => form.nama_bank === "BRI");
+
+function normalizeBankAccount(event) {
+    if (!isBriBank.value) {
+        return;
+    }
+
+    const digits = String(event.target.value ?? "").replace(/\D/g, "").slice(0, 16);
+    form.nomor_rekening = digits;
+    event.target.value = digits;
+}
 
 const tabs = [
     { value: "pribadi", label: "Data Pribadi", icon: "pi pi-user" },
@@ -219,9 +230,6 @@ function canEditPayrollField(field) {
                                 <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                                     <FormField label="Nama Lengkap" :error="form.errors.nama" required class="lg:col-span-2">
                                         <InputText v-model="form.nama" placeholder="Nama lengkap karyawan" class="w-full" />
-                                    </FormField>
-                                    <FormField label="Nama Ibu Kandung" :error="form.errors.nama_ibu_kandung" required>
-                                        <InputText v-model="form.nama_ibu_kandung" placeholder="Nama ibu kandung" class="w-full" />
                                     </FormField>
                                     <FormField label="Email" :error="form.errors.email">
                                         <InputText v-model="form.email" type="email" placeholder="nama@perusahaan.com" class="w-full" />
@@ -376,8 +384,19 @@ function canEditPayrollField(field) {
                             <FormField label="Nama Bank" :error="form.errors.nama_bank">
                                 <Select v-model="form.nama_bank" :options="options.banks" option-label="label" option-value="value" show-clear class="w-full" />
                             </FormField>
-                            <FormField label="Nomor Rekening" :error="form.errors.nomor_rekening">
-                                <InputText v-model="form.nomor_rekening" placeholder="Nomor rekening" class="w-full" />
+                            <FormField
+                                label="Nomor Rekening"
+                                :error="form.errors.nomor_rekening"
+                                :hint="isBriBank ? 'Nomor rekening BRI harus tepat 16 digit angka jika diisi.' : ''"
+                            >
+                                <InputText
+                                    v-model="form.nomor_rekening"
+                                    :inputmode="isBriBank ? 'numeric' : 'text'"
+                                    :maxlength="isBriBank ? 16 : 30"
+                                    placeholder="Nomor rekening"
+                                    class="w-full"
+                                    @input="normalizeBankAccount"
+                                />
                             </FormField>
                             <FormField v-if="form.status_karyawan === 'Resigned'" label="Tanggal Resigned" :error="form.errors.tanggal_resigned" required>
                                 <InputText v-model="form.tanggal_resigned" type="date" class="w-full" />

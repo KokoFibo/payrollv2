@@ -13,6 +13,7 @@ const props = defineProps({
     educationStats: { type: Object, required: true },
     turnoverByCompany: { type: Object, required: true },
     halfDayAttendance: { type: Object, required: true },
+    bankAccountAudit: { type: Object, required: true },
 });
 
 const page = usePage();
@@ -21,6 +22,7 @@ const initialMonth = props.dashboardMonth.value.split("-").map(Number);
 const selectedYear = ref(initialMonth[0]);
 const selectedMonthNumber = ref(initialMonth[1]);
 const turnoverLoading = ref(false);
+const bankAccountDialogVisible = ref(false);
 const currentYear = new Date().getFullYear();
 const monthOptions = [
     "Januari",
@@ -140,10 +142,20 @@ function formatDate(value) {
                 eyebrow="Operations overview"
             >
                 <template #actions>
-                    <Tag severity="secondary" class="h-10 border border-slate-200 bg-white px-3.5 dark:border-slate-800 dark:bg-slate-900">
-                        <i class="pi pi-calendar mr-2 text-xs" />
-                        {{ today }}
-                    </Tag>
+                    <div class="flex flex-wrap items-center justify-end gap-2">
+                        <Button
+                            label="Cek Nomor Rekening"
+                            icon="pi pi-credit-card"
+                            severity="secondary"
+                            outlined
+                            class="h-10"
+                            @click="bankAccountDialogVisible = true"
+                        />
+                        <Tag severity="secondary" class="h-10 border border-slate-200 bg-white px-3.5 dark:border-slate-800 dark:bg-slate-900">
+                            <i class="pi pi-calendar mr-2 text-xs" />
+                            {{ today }}
+                        </Tag>
+                    </div>
                 </template>
             </PageHeader>
 
@@ -396,6 +408,71 @@ function formatDate(value) {
                     </template>
                 </Card>
             </div>
+
+            <Dialog
+                v-model:visible="bankAccountDialogVisible"
+                modal
+                header="Cek Nomor Rekening Karyawan"
+                class="w-full max-w-6xl"
+            >
+                <div class="space-y-5">
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div class="rounded-2xl border border-rose-200 bg-rose-50/70 p-4 dark:border-rose-500/20 dark:bg-rose-500/5">
+                            <p class="text-xs font-semibold uppercase tracking-[0.08em] text-rose-700 dark:text-rose-300">Belum punya rekening</p>
+                            <p class="mt-2 text-3xl font-extrabold text-rose-800 dark:text-rose-200">{{ bankAccountAudit.missing_count }}</p>
+                        </div>
+                        <div class="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-500/20 dark:bg-amber-500/5">
+                            <p class="text-xs font-semibold uppercase tracking-[0.08em] text-amber-700 dark:text-amber-300">Rekening duplikat</p>
+                            <p class="mt-2 text-3xl font-extrabold text-amber-800 dark:text-amber-200">{{ bankAccountAudit.duplicate_employee_count }}</p>
+                        </div>
+                        <div class="rounded-2xl border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-500/20 dark:bg-sky-500/5">
+                            <p class="text-xs font-semibold uppercase tracking-[0.08em] text-sky-700 dark:text-sky-300">BRI bukan 16 digit</p>
+                            <p class="mt-2 text-3xl font-extrabold text-sky-800 dark:text-sky-200">{{ bankAccountAudit.invalid_bri_count }}</p>
+                        </div>
+                    </div>
+
+                    <DataTable
+                        :value="bankAccountAudit.employees"
+                        paginator
+                        :rows="10"
+                        :rows-per-page-options="[10, 25, 50]"
+                        scrollable
+                    >
+                        <template #empty>
+                            <EmptyState
+                                title="Nomor rekening sudah lengkap"
+                                description="Tidak ada nomor rekening kosong, duplikat, atau BRI yang tidak berisi 16 digit."
+                                icon="pi pi-check-circle"
+                            />
+                        </template>
+                        <Column header="Karyawan" frozen style="min-width: 220px">
+                            <template #body="{ data }">
+                                <p class="font-semibold text-slate-900 dark:text-white">{{ data.employee_name }}</p>
+                                <p class="mt-0.5 text-xs text-slate-500">{{ data.nip }} · {{ data.company_name }}</p>
+                            </template>
+                        </Column>
+                        <Column field="bank_name" header="Bank" style="min-width: 110px" />
+                        <Column header="Nomor Rekening" style="min-width: 190px">
+                            <template #body="{ data }">
+                                <span class="font-mono text-xs">{{ data.account_number || "Belum diisi" }}</span>
+                            </template>
+                        </Column>
+                        <Column header="Temuan" style="min-width: 260px">
+                            <template #body="{ data }">
+                                <div class="flex flex-wrap gap-1">
+                                    <Tag
+                                        v-for="issue in data.issues"
+                                        :key="issue.code"
+                                        :severity="issue.code === 'missing' ? 'danger' : issue.code === 'duplicate' ? 'warn' : 'info'"
+                                    >
+                                        {{ issue.label }}
+                                    </Tag>
+                                </div>
+                            </template>
+                        </Column>
+                    </DataTable>
+                </div>
+            </Dialog>
         </div>
     </AdminLayout>
 </template>
