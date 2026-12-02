@@ -11,6 +11,9 @@ use App\Models\Karyawan;
 use App\Models\NationalHoliday;
 use App\Models\RegularWorkSchedule;
 use App\Models\User;
+use App\Support\Attendance\AttendanceScheduleResolver;
+use App\Support\Attendance\RegularWorkScheduleResolver;
+use Carbon\CarbonImmutable;
 use Inertia\Testing\AssertableInertia as Assert;
 
 test('admin can view attendance records and statistics', function () {
@@ -194,6 +197,62 @@ test('attendance filters records by shift before rendering', function () {
             ->has('options.shifts', 2));
 });
 
+test('attendance tidak hadir filter includes leave sick and employees without records', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $present = Karyawan::factory()->create([
+        'nama' => 'Present Employee',
+        'status_karyawan' => 'PKWT',
+    ]);
+    $leave = Karyawan::factory()->create([
+        'nip' => 1001,
+        'nama' => 'Leave Employee',
+        'status_karyawan' => 'PKWT',
+    ]);
+    $sick = Karyawan::factory()->create([
+        'nip' => 1003,
+        'nama' => 'Sick Employee',
+        'status_karyawan' => 'PKWTT',
+    ]);
+    $withoutRecord = Karyawan::factory()->create([
+        'nip' => 1002,
+        'nama' => 'No Record Employee',
+        'status_karyawan' => 'PKWT',
+    ]);
+    Karyawan::factory()->create([
+        'nama' => 'Resigned Employee',
+        'status_karyawan' => 'Resigned',
+    ]);
+
+    AttendanceRecord::factory()->for($present)->create([
+        'attendance_date' => '2026-11-19',
+        'status' => 'present',
+    ]);
+    AttendanceRecord::factory()->for($leave)->create([
+        'attendance_date' => '2026-11-19',
+        'status' => 'leave',
+    ]);
+    AttendanceRecord::factory()->for($sick)->create([
+        'attendance_date' => '2026-11-19',
+        'status' => 'sick',
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.attendance.index', [
+            'date' => '2026-11-19',
+            'not_attending_only' => 1,
+        ]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('records.data', 3)
+            ->where('records.data.0.employee.name', 'Leave Employee')
+            ->where('records.data.0.status', 'leave')
+            ->where('records.data.1.employee.name', 'No Record Employee')
+            ->where('records.data.1.has_attendance', false)
+            ->where('records.data.2.employee.name', 'Sick Employee')
+            ->where('filters.notAttendingOnly', true)
+            ->where('stats.notAttending', 3));
+});
+
 test('inline attendance records a night allowance only after night work is calculated', function (
     array $punchTimes,
     string $expectedShift,
@@ -257,7 +316,7 @@ test('inline attendance records a night allowance only after night work is calcu
     ], 'night', 0],
 ]);
 
-test('general employee with only entry and midday exit gets half-day hours without lateness', function () {
+test('general employee with only entry and midday exit gets half-day hours and requires review', function () {
     $admin = User::factory()->create(['role' => 5]);
     $department = Department::factory()->create(['name' => 'Production']);
     $jabatan = Jabatan::factory()->create(['name' => 'General Worker']);
@@ -292,7 +351,7 @@ test('general employee with only entry and midday exit gets half-day hours witho
         ->late_minutes->toBe(0)
         ->late_penalty_hours->toBeNull()
         ->early_leave_minutes->toBe(0)
-        ->requires_review->toBeFalse()
+        ->requires_review->toBeTrue()
         ->comparison_notes->toContain('Kerja setengah hari');
 });
 
@@ -780,17 +839,17 @@ test('changing the regular schedule reopens a resolved attendance review', funct
         ->where('name', 'Perubahan Reguler')
         ->with('breaks')
         ->firstOrFail();
-    $closestSchedule = (new \App\Support\Attendance\RegularWorkScheduleResolver)->findClosestFor(
+    $closestSchedule = (new RegularWorkScheduleResolver)->findClosestFor(
         'general',
         'sunday_thursday',
-        \Carbon\CarbonImmutable::parse('2026-11-19'),
-        \Carbon\CarbonImmutable::parse('2026-11-19 08:00:00'),
+        CarbonImmutable::parse('2026-11-19'),
+        CarbonImmutable::parse('2026-11-19 08:00:00'),
     );
     expect($closestSchedule?->id)->toBe($regularSchedule->id);
-    $resolvedSchedule = app(\App\Support\Attendance\AttendanceScheduleResolver::class)->resolve(
+    $resolvedSchedule = app(AttendanceScheduleResolver::class)->resolve(
         $employee,
-        \Carbon\CarbonImmutable::parse('2026-11-19'),
-        \Carbon\CarbonImmutable::parse('2026-11-19 08:00:00'),
+        CarbonImmutable::parse('2026-11-19'),
+        CarbonImmutable::parse('2026-11-19 08:00:00'),
     );
     expect($regularSchedule->breaks)->toHaveCount(1)
         ->and($resolvedSchedule->breakRules)->toHaveCount(1)
@@ -1270,7 +1329,7 @@ test('inline edit reviews attendance when only one break punch exists', function
     expect($record)
         ->requires_review->toBeTrue()
         ->has_missing_punch->toBeTrue()
-        ->comparison_notes->toContain('Pasangan keluar dan masuk istirahat tidak lengkap.');
+        ->comparison_notes->toContain('Punch masuk istirahat (second in) belum tersedia.');
 });
 
 test('inline edit reviews attendance when only one overtime punch exists', function () {
@@ -1424,4 +1483,72 @@ test('non admin cannot resolve or delete attendance review', function () {
         ->assertForbidden();
 
     expect($record->refresh()->requires_review)->toBeTrue();
+});
+
+test('attendance detail returns the selected employee monthly summary', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $company = Company::factory()->create(['name' => 'Detail Company']);
+    $employee = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nama' => 'Monthly Detail Employee',
+        'nip' => 88001,
+    ]);
+    $firstRecord = AttendanceRecord::factory()->for($employee)->create([
+        'attendance_date' => '2026-12-02',
+        'status' => 'present',
+        'worked_hours' => 7,
+        'overtime_hours' => 1,
+        'holiday_worked_hours' => 0,
+        'holiday_overtime_hours' => 0,
+        'late_minutes' => 0,
+        'late_penalty_hours' => null,
+        'night_shift_allowance' => 1,
+        'worked_days' => 1,
+    ]);
+    AttendanceRecord::factory()->for($employee)->create([
+        'attendance_date' => '2026-12-03',
+        'status' => 'late',
+        'worked_hours' => 7,
+        'overtime_hours' => 0,
+        'holiday_worked_hours' => 0,
+        'holiday_overtime_hours' => 0,
+        'late_minutes' => 20,
+        'late_penalty_hours' => 1,
+        'night_shift_allowance' => 0,
+        'worked_days' => 1,
+    ]);
+    AttendanceRecord::factory()->for($employee)->create([
+        'attendance_date' => '2026-12-04',
+        'status' => 'present',
+        'worked_hours' => 0,
+        'overtime_hours' => 0,
+        'holiday_worked_hours' => 14,
+        'holiday_overtime_hours' => 2,
+        'late_minutes' => 0,
+        'late_penalty_hours' => null,
+        'night_shift_allowance' => 1,
+        'worked_days' => 1,
+    ]);
+
+    $this->actingAs($admin)
+        ->getJson(route('admin.attendance.detail', $firstRecord))
+        ->assertOk()
+        ->assertJsonPath('employee.name', 'Monthly Detail Employee')
+        ->assertJsonPath('employee.company', 'Detail Company')
+        ->assertJsonPath('period.value', '2026-12')
+        ->assertJsonPath('summary.worked_hours', 14)
+        ->assertJsonPath('summary.overtime_hours', 1)
+        ->assertJsonPath('summary.holiday_worked_hours', 14)
+        ->assertJsonPath('summary.holiday_overtime_hours', 2)
+        ->assertJsonPath('summary.late_minutes', 20)
+        ->assertJsonPath('summary.late_count', 1)
+        ->assertJsonPath('summary.late_penalty_hours', 1)
+        ->assertJsonPath('summary.night_shift_allowance', 2)
+        ->assertJsonPath('summary.worked_days', 3)
+        ->assertJsonPath('summary.half_day_count', 2)
+        ->assertJsonPath('summary.record_count', 3);
+
+    $this->actingAs(User::factory()->create(['role' => 4]))
+        ->getJson(route('admin.attendance.detail', $firstRecord))
+        ->assertForbidden();
 });

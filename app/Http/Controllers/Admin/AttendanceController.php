@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\KaryawanStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceImport;
 use App\Models\AttendanceRecord;
@@ -12,6 +13,7 @@ use App\Models\Jabatan;
 use App\Models\Karyawan;
 use App\Models\SpecialWorkSchedule;
 use App\Support\Attendance\AttendanceAnomalyScanner;
+use App\Support\Attendance\AttendanceMonthlySummaryService;
 use App\Support\Attendance\AttendanceRecordEditor;
 use App\Support\Attendance\AttendanceScheduleGuideData;
 use App\Support\Attendance\NationalHolidayResolver;
@@ -20,6 +22,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -74,6 +77,7 @@ class AttendanceController extends Controller
         $search = trim((string) $request->query('search', ''));
         $lateOnly = $request->boolean('late_only');
         $reviewOnly = $request->boolean('review_only');
+        $notAttendingOnly = $request->boolean('not_attending_only');
         $sort = (string) $request->query('sort', 'has_missing_punch');
         $direction = strtolower((string) $request->query('direction', 'desc')) === 'asc'
             ? 'asc'
@@ -85,6 +89,11 @@ class AttendanceController extends Controller
             $direction = 'asc';
         }
 
+        if ($notAttendingOnly) {
+            $sort = 'employee.nip';
+            $direction = 'asc';
+        }
+
         $requestedPerPage = $request->integer('perPage', 5);
         $perPage = in_array($requestedPerPage, [5, 10, 15, 25, 50, 100], true)
             ? $requestedPerPage
@@ -92,23 +101,36 @@ class AttendanceController extends Controller
         $attendanceDateValue = CarbonImmutable::parse($attendanceDate);
         $nationalHoliday = $holidayResolver->findFor($attendanceDateValue);
 
-        $records = $this->filteredQuery(
-            $attendanceDate,
-            $status,
-            $shift,
-            $companyId,
-            $directorateId,
-            $departmentId,
-            $jabatanId,
-            $search,
-            $lateOnly,
-            $reviewOnly,
-            $sort,
-            $direction,
-        )
-            ->paginate($perPage)
-            ->withQueryString()
-            ->through(fn (AttendanceRecord $record): array => $this->attendanceRow($record));
+        $records = $notAttendingOnly
+            ? $this->notAttendingPaginator(
+                $request,
+                $attendanceDate,
+                $companyId,
+                $directorateId,
+                $departmentId,
+                $jabatanId,
+                $search,
+                $sort,
+                $direction,
+                $perPage,
+            )
+            : $this->filteredQuery(
+                $attendanceDate,
+                $status,
+                $shift,
+                $companyId,
+                $directorateId,
+                $departmentId,
+                $jabatanId,
+                $search,
+                $lateOnly,
+                $reviewOnly,
+                $sort,
+                $direction,
+            )
+                ->paginate($perPage)
+                ->withQueryString()
+                ->through(fn (AttendanceRecord $record): array => $this->attendanceRow($record));
 
         $recentImports = AttendanceImport::query()
             ->with('importedBy:id,name')
@@ -198,6 +220,7 @@ class AttendanceController extends Controller
                 'perPage' => $perPage,
                 'lateOnly' => $lateOnly,
                 'reviewOnly' => $reviewOnly,
+                'notAttendingOnly' => $notAttendingOnly,
                 'sort' => $sort,
                 'direction' => $direction,
             ],
@@ -238,8 +261,24 @@ class AttendanceController extends Controller
                     1,
                 ),
                 'incomplete' => $this->dayQuery($attendanceDate)->where('has_missing_punch', true)->count(),
+                'notAttending' => $this->notAttendingCount($attendanceDate),
             ],
         ]);
+    }
+
+    public function detail(
+        AttendanceRecord $attendance,
+        AttendanceMonthlySummaryService $summary,
+    ): JsonResponse {
+        Gate::authorize('manage-payroll');
+
+        $karyawan = Karyawan::query()
+            ->with('company:id,name')
+            ->findOrFail($attendance->karyawan_id);
+
+        return response()->json(
+            $summary->build($karyawan, $attendance->attendance_date->toImmutable()),
+        );
     }
 
     public function store(Request $request): RedirectResponse
@@ -601,6 +640,194 @@ class AttendanceController extends Controller
             ->orderByRaw('CASE WHEN attendance_records.requires_review = 1 THEN employees.nip END ASC')
             ->orderBy(self::SORT_COLUMNS[$sort], $direction)
             ->orderBy('attendance_records.id');
+    }
+
+    private function notAttendingPaginator(
+        Request $request,
+        string $attendanceDate,
+        string $companyId,
+        string $directorateId,
+        string $departmentId,
+        string $jabatanId,
+        string $search,
+        string $sort,
+        string $direction,
+        int $perPage,
+    ): LengthAwarePaginator {
+        $employeeFilters = function (Builder $query) use (
+            $attendanceDate,
+            $companyId,
+            $directorateId,
+            $departmentId,
+            $jabatanId,
+            $search,
+        ): void {
+            $query
+                ->whereIn('status_karyawan', KaryawanStatus::valuesForFilter('active'))
+                ->where(function (Builder $query) use ($attendanceDate): void {
+                    $query->whereNull('tanggal_bergabung')
+                        ->orWhereDate('tanggal_bergabung', '<=', $attendanceDate);
+                })
+                ->when($companyId !== '', fn (Builder $query) => $query->where('company_id', $companyId))
+                ->when($directorateId !== '', fn (Builder $query) => $query->where('directorate_id', $directorateId))
+                ->when($departmentId !== '', fn (Builder $query) => $query->where('department_id', $departmentId))
+                ->when($jabatanId !== '', fn (Builder $query) => $query->where('jabatan_id', $jabatanId))
+                ->when($search !== '', function (Builder $query) use ($search): void {
+                    $query->where(function (Builder $query) use ($search): void {
+                        $query->where('nama', 'like', "%{$search}%")
+                            ->orWhere('nip', 'like', "%{$search}%");
+                    });
+                });
+        };
+
+        $attendanceRows = AttendanceRecord::query()
+            ->where('attendance_date', $attendanceDate)
+            ->whereIn('status', ['leave', 'sick', 'absent'])
+            ->whereHas('karyawan', $employeeFilters)
+            ->with([
+                'karyawan:id,nip,nama,company_id,directorate_id,department_id,jabatan_id',
+                'karyawan.company:id,name',
+                'karyawan.directorate:id,name',
+                'karyawan.department:id,name',
+                'karyawan.jabatan:id,name',
+                'calendarOverride:id,name',
+                'reviewResolvedBy:id,name',
+            ])
+            ->get()
+            ->map(fn (AttendanceRecord $record): array => $this->attendanceRow($record));
+        $withoutRecords = Karyawan::query()
+            ->where($employeeFilters)
+            ->whereDoesntHave('attendanceRecords', function (Builder $query) use ($attendanceDate): void {
+                $query->where('attendance_date', $attendanceDate);
+            })
+            ->with([
+                'company:id,name',
+                'directorate:id,name',
+                'department:id,name',
+                'jabatan:id,name',
+            ])
+            ->get()
+            ->map(fn (Karyawan $employee): array => $this->notRecordedRow($employee, $attendanceDate));
+        $rows = $attendanceRows
+            ->concat($withoutRecords)
+            ->sort(function (array $left, array $right) use ($sort, $direction): int {
+                $leftName = (string) ($left['employee']['name'] ?? '');
+                $rightName = (string) ($right['employee']['name'] ?? '');
+                $leftNip = (string) ($left['employee']['nip'] ?? '');
+                $rightNip = (string) ($right['employee']['nip'] ?? '');
+                $comparison = $sort === 'employee.name'
+                    ? strcasecmp($leftName, $rightName)
+                    : strnatcasecmp($leftNip, $rightNip);
+                $comparison = $comparison !== 0
+                    ? $comparison
+                    : ($sort === 'employee.name'
+                        ? strnatcasecmp($leftNip, $rightNip)
+                        : strcasecmp($leftName, $rightName));
+
+                return $direction === 'desc' ? -$comparison : $comparison;
+            })
+            ->values();
+        $page = max(1, $request->integer('page', 1));
+
+        return new LengthAwarePaginator(
+            $rows->forPage($page, $perPage)->all(),
+            $rows->count(),
+            $perPage,
+            $page,
+            [
+                'path' => $request->url(),
+                'query' => $request->query(),
+            ],
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function notRecordedRow(Karyawan $employee, string $attendanceDate): array
+    {
+        return [
+            'id' => null,
+            'has_attendance' => false,
+            'attendance_date' => $attendanceDate,
+            'status' => 'absent',
+            'status_label' => 'Tanpa record',
+            'first_in' => null,
+            'first_out' => null,
+            'first_out_day_offset' => 0,
+            'second_in' => null,
+            'second_out' => null,
+            'overtime_in' => null,
+            'overtime_out' => null,
+            'second_in_day_offset' => 0,
+            'second_out_day_offset' => 0,
+            'overtime_in_day_offset' => 0,
+            'overtime_out_day_offset' => 0,
+            'last_out' => null,
+            'last_out_day_offset' => 0,
+            'clock_slots' => [],
+            'worked_hours' => 0.0,
+            'overtime_hours' => 0.0,
+            'night_shift_allowance' => 0.0,
+            'holiday_worked_hours' => 0.0,
+            'holiday_overtime_hours' => 0.0,
+            'is_holiday_pay' => false,
+            'calendar_override_id' => null,
+            'calendar_override_name' => null,
+            'shift' => null,
+            'shift_label' => null,
+            'schedule_profile' => null,
+            'schedule_label' => null,
+            'expected_check_in' => null,
+            'expected_check_out' => null,
+            'raw_punch_count' => 0,
+            'effective_punch_count' => 0,
+            'duplicate_punch_count' => 0,
+            'ignored_punch_count' => 0,
+            'late_minutes' => 0,
+            'late_penalty_hours' => null,
+            'late_fields' => [],
+            'early_leave_minutes' => 0,
+            'has_missing_punch' => true,
+            'has_duplicate_punch' => false,
+            'requires_review' => false,
+            'comparison_notes' => null,
+            'review_resolved_at' => null,
+            'review_resolved_by' => null,
+            'review_resolution_note' => null,
+            'monthly_review_count' => 0,
+            'review_penalty_hours' => 0,
+            'notes' => null,
+            'employee' => [
+                'id' => $employee->id,
+                'name' => $employee->nama,
+                'nip' => $employee->nip,
+                'company' => $employee->company?->name,
+                'directorate' => $employee->directorate?->name,
+                'department' => $employee->department?->name,
+                'position' => $employee->jabatan?->name,
+            ],
+        ];
+    }
+
+    private function notAttendingCount(string $attendanceDate): int
+    {
+        $records = AttendanceRecord::query()
+            ->where('attendance_date', $attendanceDate)
+            ->whereIn('status', ['leave', 'sick', 'absent'])
+            ->count();
+        $withoutRecords = Karyawan::query()
+            ->whereIn('status_karyawan', KaryawanStatus::valuesForFilter('active'))
+            ->where(function (Builder $query) use ($attendanceDate): void {
+                $query->whereNull('tanggal_bergabung')
+                    ->orWhereDate('tanggal_bergabung', '<=', $attendanceDate);
+            })
+            ->whereDoesntHave('attendanceRecords', function (Builder $query) use ($attendanceDate): void {
+                $query->where('attendance_date', $attendanceDate);
+            })
+            ->count();
+
+        return $records + $withoutRecords;
     }
 
     /**

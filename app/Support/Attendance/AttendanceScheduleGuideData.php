@@ -139,12 +139,12 @@ class AttendanceScheduleGuideData
                     [
                         'title' => 'Hari Jumat',
                         'value' => '7,5 jam',
-                        'description' => 'Produksi/Umum dan QC Aging shift pagi memiliki jam reguler 7,5 jam. Shift malam tetap 8 jam.',
+                        'description' => 'Produksi/Umum shift pagi memiliki jam reguler 7,5 jam. QC Aging tetap 8 jam.',
                     ],
                     [
                         'title' => 'Hari Sabtu',
                         'value' => '6 jam',
-                        'description' => 'Shift pagi dan malam dihitung maksimal 6 jam kerja reguler.',
+                        'description' => 'Produksi/Umum dan Security memakai aturan Sabtu. QC Aging tetap 8 jam.',
                     ],
                     [
                         'title' => 'Waktu istirahat',
@@ -178,13 +178,13 @@ class AttendanceScheduleGuideData
                     ],
                     [
                         'title' => 'Security checkout awal',
-                        'value' => 'Hitung shift penuh',
-                        'description' => 'Checkout sebelum jadwal pulang tetap dihitung sebagai jam kerja penuh sesuai aturan Security saat ini.',
+                        'value' => 'Tanpa bonus malam',
+                        'description' => 'Checkout sebelum jadwal pulang tetap dihitung sebagai jam kerja penuh, tetapi tidak mendapatkan allowance shift malam.',
                     ],
                     [
                         'title' => 'QC Aging',
-                        'value' => '4 punch + review',
-                        'description' => 'Karena detail pembagian keluar-masuk belum lengkap, hasil QC Aging selalu memerlukan pemeriksaan admin.',
+                        'value' => '08:00-17:00 / 20:00-05:00',
+                        'description' => 'Berlaku setiap hari. Shift malam tidak mendapat allowance jika pulang sebelum 05:00.',
                     ],
                 ],
             ],
@@ -212,6 +212,16 @@ class AttendanceScheduleGuideData
                         'description' => 'Kelebihan waktu setelah jadwal pulang dibulatkan ke bawah setiap 30 menit.',
                     ],
                     [
+                        'title' => 'QC Aging shift pagi',
+                        'value' => 'OT mulai 18:00',
+                        'description' => 'Jika OT in dan OT out tersedia, lembur dimulai pukul 18:00 tanpa melihat jam OT in. Tanpa pasangan OT, lembur dimulai pukul 17:00.',
+                    ],
+                    [
+                        'title' => 'QC Aging shift malam',
+                        'value' => 'OT mulai 05:00',
+                        'description' => 'Dengan atau tanpa pasangan OT, lembur selalu dimulai pukul 05:00. Keterlambatan tidak dihitung.',
+                    ],
+                    [
                         'title' => 'Security Sabtu malam',
                         'value' => '00:00-05:00 x2',
                         'description' => 'Lembur sebelum pukul 05:00 dikali dua. Setelah 05:00 dihitung satu kali.',
@@ -229,7 +239,7 @@ class AttendanceScheduleGuideData
                     [
                         'title' => 'Punch tidak lengkap',
                         'value' => 'Wajib review',
-                        'description' => 'Punch masuk, keluar, istirahat, atau lembur yang tidak lengkap ditandai untuk pemeriksaan admin.',
+                        'description' => 'First in, first out, second in, dan second out wajib untuk Produksi/Umum dan QC Aging. Security hanya wajib memiliki punch masuk dan punch keluar.',
                     ],
                     [
                         'title' => 'Punch berulang',
@@ -342,7 +352,9 @@ class AttendanceScheduleGuideData
         }
 
         if ($profile === 'qc_aging') {
-            return 'Jadwal khusus, hasil tetap perlu review.';
+            return $shift === 'day'
+                ? '08:00-17:00; OT berpasangan mulai 18:00, tanpa pasangan mulai 17:00.'
+                : '20:00-05:00; OT mulai 05:00 dan bonus malam tidak berlaku jika pulang sebelum 05:00.';
         }
 
         return 'Lembur dihitung setelah jam pulang.';

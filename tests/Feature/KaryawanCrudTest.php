@@ -222,9 +222,10 @@ test('an admin can create and update an employee', function () {
 
     $rawKaryawan = DB::table('karyawans')->where('id', $karyawan->id)->first();
 
-    expect($rawKaryawan->no_identitas)->not->toBe('3273010505950001')
-        ->and($rawKaryawan->nomor_rekening)->not->toBe('1234567890')
-        ->and($rawKaryawan->no_npwp)->not->toBe('123456789')
+    expect($rawKaryawan->no_identitas)->toBe('3273010505950001')
+        ->and($rawKaryawan->nomor_rekening)->toBe('1234567890')
+        ->and($rawKaryawan->no_npwp)->toBe('123456789')
+        ->and($rawKaryawan->no_identitas_hash)->toBe(karyawan_blind_index('3273010505950001'))
         ->and($rawKaryawan->nomor_rekening_hash)->toBe(karyawan_blind_index('1234567890'));
 
     expect((int) $rawKaryawan->nip)->toBe(1)
@@ -327,6 +328,43 @@ test('employee bank account must remain unique through the blind index', functio
         ]))
         ->assertSessionHasErrors('nomor_rekening');
 });
+
+test('employee BRI account must contain exactly sixteen digits', function (string $account) {
+    $admin = User::factory()->create(['role' => 5]);
+
+    $this->actingAs($admin)
+        ->from(route('admin.employees.create'))
+        ->post('/admin/employees', validEmployeePayload([
+            'nama_bank' => 'BRI',
+            'nomor_rekening' => $account,
+        ]))
+        ->assertSessionHasErrors([
+            'nomor_rekening' => 'Nomor rekening BRI harus tepat 16 digit angka.',
+        ]);
+
+    expect(Karyawan::withoutGlobalScopes()->count())->toBe(0);
+})->with([
+    'fifteen digits' => ['123456789012345'],
+    'seventeen digits' => ['12345678901234567'],
+    'non numeric' => ['12345678901234AB'],
+]);
+
+test('employee BRI account accepts exactly sixteen digits and remains optional', function (?string $account) {
+    $admin = User::factory()->create(['role' => 5]);
+
+    $this->actingAs($admin)
+        ->post('/admin/employees', validEmployeePayload([
+            'nama_bank' => 'BRI',
+            'nomor_rekening' => $account,
+        ]))
+        ->assertRedirect(route('admin.employees.index'))
+        ->assertSessionHasNoErrors();
+
+    expect(Karyawan::withoutGlobalScopes()->value('nomor_rekening'))->toBe($account);
+})->with([
+    'sixteen digits' => ['0012345678901234'],
+    'empty' => [null],
+]);
 
 test('employee email cannot collide with an application user', function () {
     $admin = User::factory()->create(['role' => 5]);

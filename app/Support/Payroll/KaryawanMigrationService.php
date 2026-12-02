@@ -7,7 +7,6 @@ use App\Enums\OutsourceType;
 use App\Enums\PayrollMethod;
 use App\Models\User;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -360,7 +359,7 @@ class KaryawanMigrationService
                         }
 
                         $statistics['inserted']++;
-                        $payload[] = $this->encryptSensitiveFields($row);
+                        $payload[] = $this->prepareSensitiveFields($row);
                     }
 
                     $processedRows += count($sourceKaryawans);
@@ -1129,12 +1128,12 @@ class KaryawanMigrationService
      * @param  array<string, mixed>  $row
      * @return array<string, mixed>
      */
-    private function encryptSensitiveFields(array $row): array
+    private function prepareSensitiveFields(array $row): array
     {
-        foreach (['no_identitas', 'nomor_rekening', 'no_npwp'] as $field) {
-            $value = $this->stringOrNull($row[$field] ?? null);
+        $row['no_identitas_hash'] = karyawan_blind_index($row['no_identitas'] ?? null);
 
-            $row[$field] = $value === null ? null : Crypt::encryptString($value);
+        foreach (['no_identitas', 'nomor_rekening', 'no_npwp'] as $field) {
+            $row[$field] = $this->stringOrNull($row[$field] ?? null);
         }
 
         return $row;

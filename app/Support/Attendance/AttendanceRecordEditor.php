@@ -114,7 +114,7 @@ class AttendanceRecordEditor
         $ignoredPunchCount = $existingRecord?->ignored_punch_count ?? 0;
         $hasDuplicatePunch = $existingRecord?->has_duplicate_punch ?? false;
         $hasMissingPunch = $presentSlotCount > 0
-            ? ! $this->timeCalculator->hasCompleteEntryAndExit($punches)
+            ? ! $this->timeCalculator->hasCompleteEntryAndExit($punches, $schedule->profile)
             : in_array($status, ['present', 'late', 'remote'], true);
         $preservedReview = ($existingRecord?->requires_review ?? false)
             && ! $hasMissingPunch

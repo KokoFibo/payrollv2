@@ -22,6 +22,8 @@ const filtersExpanded = ref(false);
 const statusDialog = ref(false);
 const selectedApplicant = ref(null);
 const selectedStatus = ref("");
+const statusError = ref("");
+const statusSaving = ref(false);
 const filters = reactive({ ...props.filters });
 const canDelete = computed(() => page.props.auth?.can?.deleteApplicants ?? false);
 const activeFilterCount = computed(() => [
@@ -99,16 +101,28 @@ function onSort(event) {
 function openStatusDialog(applicant) {
     selectedApplicant.value = applicant;
     selectedStatus.value = applicant.status;
+    statusError.value = "";
     statusDialog.value = true;
 }
 
 function saveStatus() {
+    statusError.value = "";
+    statusSaving.value = true;
+
     router.patch(route("admin.applicants.status.update", selectedApplicant.value.id), {
         status: selectedStatus.value,
     }, {
         preserveScroll: true,
         onSuccess: () => {
             statusDialog.value = false;
+        },
+        onError: (errors) => {
+            statusError.value = errors.status
+                ?? errors.email
+                ?? "Status applicant tidak dapat diubah.";
+        },
+        onFinish: () => {
+            statusSaving.value = false;
         },
     });
 }
@@ -234,12 +248,13 @@ function deleteApplicant(applicant) {
                     <p class="mt-1 text-xs text-slate-400">{{ selectedApplicant?.applicant_id }} · {{ selectedApplicant?.email }}</p>
                 </div>
                 <FormField label="Status rekrutmen" required>
-                    <Select v-model="selectedStatus" :options="statuses" option-label="label" option-value="value" class="w-full" />
+                    <Select v-model="selectedStatus" :options="statuses" option-label="label" option-value="value" class="w-full" @change="statusError = ''" />
                 </FormField>
                 <Message v-if="selectedStatus === 'accepted'" severity="success" :closable="false">Status diterima akan membuat karyawan, menyalin semua gambar ke bucket lama, dan memakai PKWT sebagai status awal.</Message>
+                <Message v-if="statusError" severity="error" :closable="false">{{ statusError }}</Message>
                 <div class="flex justify-end gap-2">
                     <Button label="Batal" severity="secondary" text @click="statusDialog = false" />
-                    <Button label="Simpan Status" icon="pi pi-check" @click="saveStatus" />
+                    <Button label="Simpan Status" icon="pi pi-check" :loading="statusSaving" @click="saveStatus" />
                 </div>
             </div>
         </Dialog>

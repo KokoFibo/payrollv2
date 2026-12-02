@@ -42,6 +42,8 @@ function display(value) {
                                 <div><dt class="text-xs text-slate-400">Email</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(applicant.email) }}</dd></div>
                                 <div><dt class="text-xs text-slate-400">No. HP</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(applicant.hp) }}</dd></div>
                                 <div><dt class="text-xs text-slate-400">Telepon</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(applicant.telp) }}</dd></div>
+                                <div><dt class="text-xs text-slate-400">Bank</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(applicant.nama_bank) }}</dd></div>
+                                <div><dt class="text-xs text-slate-400">Nomor rekening</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(applicant.nomor_rekening) }}</dd></div>
                                 <div><dt class="text-xs text-slate-400">Tempat lahir</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(applicant.tempat_lahir) }}</dd></div>
                                 <div><dt class="text-xs text-slate-400">Tanggal lahir</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(applicant.tgl_lahir) }}</dd></div>
                                 <div><dt class="text-xs text-slate-400">Gender</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(applicant.gender) }}</dd></div>

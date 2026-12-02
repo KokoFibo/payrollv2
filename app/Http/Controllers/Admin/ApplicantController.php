@@ -127,7 +127,7 @@ class ApplicantController extends Controller
                     'contact_darurat_1', 'hubungan_1', 'nama_contact_darurat_2',
                     'contact_darurat_2', 'hubungan_2', 'jenis_identitas',
                     'no_identitas', 'alamat_identitas', 'alamat_tinggal_sekarang',
-                    'pendidikan', 'jurusan', 'nama_kampus', 'created_at',
+                    'nama_bank', 'nomor_rekening', 'pendidikan', 'jurusan', 'nama_kampus', 'created_at',
                 ]),
                 'tgl_lahir' => $applicant->tgl_lahir?->toDateString(),
                 'company' => $applicant->company?->name,

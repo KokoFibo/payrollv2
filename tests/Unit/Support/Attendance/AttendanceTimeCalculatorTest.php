@@ -33,8 +33,214 @@ it('counts a general half-day from entry to midday exit after the standard break
 
     expect($result['worked_hours'])->toBe(4.0)
         ->and($result['overtime_hours'])->toBe(0.0)
-        ->and($result['is_half_day'])->toBeTrue();
+        ->and($result['is_half_day'])->toBeTrue()
+        ->and($result['requires_review'])->toBeTrue()
+        ->and($result['notes'])->toContain('Punch keluar istirahat (first out) belum tersedia.');
 });
+
+it('requires all four regular punches for non-security profiles', function (string $profile) {
+    $schedule = new AttendanceSchedule(
+        profile: $profile,
+        profileLabel: $profile === 'qc_aging' ? 'QC Aging' : 'Produksi / Umum',
+        shift: 'day',
+        expectedCheckIn: CarbonImmutable::parse('2026-11-19 08:00:00'),
+        expectedCheckOut: CarbonImmutable::parse('2026-11-19 17:00:00'),
+        standardWorkHours: 8,
+        isHolidayPay: false,
+        holidayName: null,
+        expectedPunchCount: 4,
+        requiresReview: false,
+    );
+    $result = (new AttendanceTimeCalculator)->calculate(
+        $schedule,
+        [
+            attendancePunch('2026-11-19 08:00:00'),
+            null,
+            null,
+            attendancePunch('2026-11-19 17:00:00'),
+        ],
+    );
+
+    expect($result['requires_review'])->toBeTrue()
+        ->and($result['notes'])->toContain('Punch keluar istirahat (first out) belum tersedia.')
+        ->and($result['notes'])->toContain('Punch masuk istirahat (second in) belum tersedia.');
+})->with([
+    'general' => ['general'],
+    'qc aging' => ['qc_aging'],
+]);
+
+it('does not require break punches for security profiles', function () {
+    $schedule = new AttendanceSchedule(
+        profile: 'security',
+        profileLabel: 'Security',
+        shift: 'night',
+        expectedCheckIn: CarbonImmutable::parse('2026-11-19 20:00:00'),
+        expectedCheckOut: CarbonImmutable::parse('2026-11-20 08:00:00'),
+        standardWorkHours: 8,
+        isHolidayPay: false,
+        holidayName: null,
+        expectedPunchCount: 2,
+        requiresReview: false,
+    );
+    $result = (new AttendanceTimeCalculator)->calculate(
+        $schedule,
+        [
+            attendancePunch('2026-11-19 20:00:00'),
+            null,
+            null,
+            attendancePunch('2026-11-20 08:00:00'),
+        ],
+    );
+
+    expect($result['requires_review'])->toBeFalse();
+});
+
+it('uses the first checkout as the final security checkout when second out is empty', function () {
+    $schedule = new AttendanceSchedule(
+        profile: 'security',
+        profileLabel: 'Security',
+        shift: 'night',
+        expectedCheckIn: CarbonImmutable::parse('2026-11-19 20:00:00'),
+        expectedCheckOut: CarbonImmutable::parse('2026-11-20 08:00:00'),
+        standardWorkHours: 8,
+        isHolidayPay: false,
+        holidayName: null,
+        expectedPunchCount: 2,
+        requiresReview: false,
+    );
+    $result = (new AttendanceTimeCalculator)->calculate(
+        $schedule,
+        [
+            attendancePunch('2026-11-19 20:00:00'),
+            attendancePunch('2026-11-20 08:00:00'),
+            null,
+            null,
+        ],
+    );
+
+    expect($result['worked_hours'])->toBe(8.0)
+        ->and($result['requires_review'])->toBeFalse();
+});
+
+it('uses the QC aging overtime start regardless of overtime in', function (
+    string $shift,
+    string $checkIn,
+    string $checkOut,
+    array $punches,
+    float $expectedOvertimeHours,
+) {
+    $schedule = new AttendanceSchedule(
+        profile: 'qc_aging',
+        profileLabel: 'QC Aging',
+        shift: $shift,
+        expectedCheckIn: CarbonImmutable::parse($checkIn),
+        expectedCheckOut: CarbonImmutable::parse($checkOut),
+        standardWorkHours: 8,
+        isHolidayPay: false,
+        holidayName: null,
+        expectedPunchCount: 4,
+        requiresReview: false,
+    );
+    $result = (new AttendanceTimeCalculator)->calculate(
+        $schedule,
+        array_map(attendancePunch(...), $punches),
+    );
+
+    expect($result['overtime_hours'])->toBe($expectedOvertimeHours);
+})->with([
+    'day with overtime pair starts at 18' => [
+        'day',
+        '2026-11-19 08:00:00',
+        '2026-11-19 17:00:00',
+        [
+            '2026-11-19 08:00:00',
+            '2026-11-19 11:00:00',
+            '2026-11-19 12:00:00',
+            '2026-11-19 17:00:00',
+            '2026-11-19 17:15:00',
+            '2026-11-19 19:30:00',
+        ],
+        1.5,
+    ],
+    'day without overtime pair starts at 17' => [
+        'day',
+        '2026-11-19 08:00:00',
+        '2026-11-19 17:00:00',
+        [
+            '2026-11-19 08:00:00',
+            '2026-11-19 11:00:00',
+            '2026-11-19 12:00:00',
+            '2026-11-19 18:30:00',
+        ],
+        1.5,
+    ],
+    'night with overtime pair starts at 05' => [
+        'night',
+        '2026-11-19 20:00:00',
+        '2026-11-20 05:00:00',
+        [
+            '2026-11-19 20:00:00',
+            '2026-11-19 23:30:00',
+            '2026-11-20 00:30:00',
+            '2026-11-20 05:00:00',
+            '2026-11-20 06:00:00',
+            '2026-11-20 07:30:00',
+        ],
+        2.5,
+    ],
+    'night without overtime pair starts at 05' => [
+        'night',
+        '2026-11-19 20:00:00',
+        '2026-11-20 05:00:00',
+        [
+            '2026-11-19 20:00:00',
+            '2026-11-19 23:30:00',
+            '2026-11-20 00:30:00',
+            '2026-11-20 06:30:00',
+        ],
+        1.5,
+    ],
+]);
+
+it('withholds the night allowance when QC aging or security check out early', function (
+    string $profile,
+    string $checkIn,
+    string $checkOut,
+    string $actualCheckOut,
+) {
+    $schedule = new AttendanceSchedule(
+        profile: $profile,
+        profileLabel: $profile === 'qc_aging' ? 'QC Aging' : 'Security',
+        shift: 'night',
+        expectedCheckIn: CarbonImmutable::parse($checkIn),
+        expectedCheckOut: CarbonImmutable::parse($checkOut),
+        standardWorkHours: 8,
+        isHolidayPay: false,
+        holidayName: null,
+        expectedPunchCount: $profile === 'security' ? 2 : 4,
+        requiresReview: false,
+    );
+    $punches = $profile === 'security'
+        ? [
+            attendancePunch($checkIn),
+            null,
+            null,
+            attendancePunch($actualCheckOut),
+        ]
+        : [
+            attendancePunch($checkIn),
+            attendancePunch('2026-11-19 23:30:00'),
+            attendancePunch('2026-11-20 00:30:00'),
+            attendancePunch($actualCheckOut),
+        ];
+    $result = (new AttendanceTimeCalculator)->calculate($schedule, $punches);
+
+    expect($result['night_shift_allowance'])->toBe(0.0)
+        ->and($result['notes'])->toContain('Allowance shift malam tidak diberikan karena checkout sebelum jadwal pulang.');
+})->with([
+    'qc aging' => ['qc_aging', '2026-11-19 20:00:00', '2026-11-20 05:00:00', '2026-11-20 04:59:00'],
+    'security' => ['security', '2026-11-19 20:00:00', '2026-11-20 08:00:00', '2026-11-20 07:59:00'],
+]);
 
 it('counts overtime from the first complete half hour after the regular shift', function (string $checkOut, float $overtime) {
     $result = (new AttendanceTimeCalculator)->calculate(

@@ -100,7 +100,11 @@ class SaveKaryawanRequest extends FormRequest
             'nomor_rekening' => [
                 'nullable',
                 'string',
-                'max:30',
+                Rule::when(
+                    $this->input('nama_bank') === 'BRI',
+                    ['digits:16'],
+                    ['max:30'],
+                ),
                 function (string $attribute, mixed $value, Closure $fail) use ($karyawan): void {
                     $hash = karyawan_blind_index($value);
 
@@ -154,6 +158,16 @@ class SaveKaryawanRequest extends FormRequest
             'pendidikan' => ['nullable', Rule::in(KaryawanOptions::PENDIDIKAN)],
             'jurusan' => ['nullable', 'string', 'max:100'],
             'nama_kampus' => ['nullable', 'string', 'max:255'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'nomor_rekening.digits' => 'Nomor rekening BRI harus tepat 16 digit angka.',
         ];
     }
 }

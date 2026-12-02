@@ -184,7 +184,7 @@ test('admin imports attendance with employee matching and schedule comparison', 
         ->second_out->toBe('07:05:00')
         ->last_out_day_offset->toBe(1)
         ->worked_hours->toBe('8.0')
-        ->night_shift_allowance->toBe('1.0')
+        ->night_shift_allowance->toBe('0.0')
         ->late_minutes->toBe(0)
         ->late_penalty_hours->toBeNull()
         ->early_leave_minutes->toBe(0)
@@ -385,8 +385,8 @@ test('attendance import maps two effective punches to first in and second out', 
         ->raw_punch_count->toBe(4)
         ->effective_punch_count->toBe(2)
         ->duplicate_punch_count->toBe(2)
-        ->has_missing_punch->toBeFalse()
-        ->requires_review->toBeFalse()
+        ->has_missing_punch->toBeTrue()
+        ->requires_review->toBeTrue()
         ->comparison_notes->toContain('Punch istirahat tidak ditemukan');
 });
 
@@ -542,7 +542,7 @@ test('attendance import applies general half-day and late night allowance rules'
         ->worked_days->toBe('0.5')
         ->late_minutes->toBe(0)
         ->late_penalty_hours->toBeNull()
-        ->requires_review->toBeFalse()
+        ->requires_review->toBeTrue()
         ->and($records[$lateNightEmployee->id])
         ->shift->toBe('night')
         ->status->toBe('late')

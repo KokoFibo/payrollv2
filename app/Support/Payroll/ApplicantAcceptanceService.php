@@ -36,6 +36,8 @@ class ApplicantAcceptanceService
             ]);
         }
 
+        $this->assertApplicantHasNoPriorExit($applicant);
+
         $acceptedOn = now()->toDateString();
         $existing = Karyawan::withoutGlobalScopes()
             ->where('source_applicant_id', $applicant->id)
@@ -101,6 +103,8 @@ class ApplicantAcceptanceService
                     'no_identitas' => $applicant->no_identitas,
                     'alamat_identitas' => $applicant->alamat_identitas,
                     'alamat_tinggal_sekarang' => $applicant->alamat_tinggal_sekarang,
+                    'nama_bank' => $applicant->nomor_rekening ? 'BRI' : null,
+                    'nomor_rekening' => $applicant->nomor_rekening,
                     'status_karyawan' => KaryawanStatus::Pkwt,
                     'tanggal_bergabung' => $acceptedOn,
                     'company_id' => null,
@@ -145,6 +149,54 @@ class ApplicantAcceptanceService
 
             throw $exception;
         }
+    }
+
+    private function assertApplicantHasNoPriorExit(ApplicantData $applicant): void
+    {
+        $identityNumber = trim((string) $applicant->no_identitas);
+
+        if ($identityNumber === '') {
+            throw ValidationException::withMessages([
+                'status' => 'NIK applicant wajib diisi sebelum status diterima.',
+            ]);
+        }
+
+        $identityHash = karyawan_blind_index($identityNumber);
+        $matches = Karyawan::query()
+            ->where('no_identitas_hash', $identityHash)
+            ->where(function ($query): void {
+                $query->whereIn('status_karyawan', [
+                    KaryawanStatus::Resigned->value,
+                    KaryawanStatus::Blacklist->value,
+                ])
+                    ->orWhereNotNull('tanggal_resigned')
+                    ->orWhereNotNull('tanggal_blacklist');
+            })
+            ->get();
+
+        /** @var Karyawan|null $match */
+        $match = $matches
+            ->sortBy(fn (Karyawan $employee): int => $employee->status_karyawan === KaryawanStatus::Blacklist ? 0 : 1)
+            ->first();
+
+        if (! $match instanceof Karyawan) {
+            return;
+        }
+
+        $isBlacklist = $match->status_karyawan === KaryawanStatus::Blacklist
+            || $match->tanggal_blacklist !== null;
+        $statusLabel = $isBlacklist ? 'Blacklist' : 'Resigned';
+        $exitDate = $isBlacklist ? $match->tanggal_blacklist : $match->tanggal_resigned;
+
+        throw ValidationException::withMessages([
+            'status' => sprintf(
+                'Applicant tidak dapat diterima. NIK ini tercatat pada karyawan %s (NIP %s) dengan status %s%s.',
+                $match->nama,
+                $match->nip,
+                $statusLabel,
+                $exitDate ? ' tanggal '.$exitDate->format('d-m-Y') : '',
+            ),
+        ]);
     }
 
     private function etnisId(?string $name): ?int

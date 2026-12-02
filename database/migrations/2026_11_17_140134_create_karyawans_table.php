@@ -26,6 +26,7 @@ return new class extends Migration
             $table->foreignId('etnis_id')->nullable()->constrained('etnis')->nullOnDelete();
             $table->string('jenis_identitas')->nullable();
             $table->text('no_identitas')->nullable();
+            $table->string('no_identitas_hash', 64)->nullable()->index();
             $table->string('alamat_identitas')->nullable();
             $table->string('alamat_tinggal_sekarang')->nullable();
             $table->string('status_karyawan')->index();

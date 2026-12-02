@@ -9,15 +9,21 @@ use App\Models\Department;
 use App\Models\Directorate;
 use App\Models\Karyawan;
 use App\Models\PayrollPeriod;
+use App\Support\DashboardMetricsService;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class DashboardController extends Controller
 {
-    public function __invoke(Request $request): Response
-    {
+    public function __invoke(
+        Request $request,
+        DashboardMetricsService $metrics,
+    ): Response {
         $canManagePayroll = $request->user()->can('manage-payroll');
+        $month = $this->selectedMonth($request);
 
         $stats = [
             'employees' => 0,
@@ -29,10 +35,43 @@ class DashboardController extends Controller
             'attendanceLateToday' => 0,
             'payrollPeriods' => 0,
             'latestPayrollNet' => 0,
+            'halfDayEmployees' => 0,
+            'halfDayRecords' => 0,
         ];
         $recentPayrollPeriods = [];
+        $education = [
+            'total' => 0,
+            'items' => [],
+        ];
+        $turnover = [
+            'items' => [],
+            'totals' => [
+                'opening' => 0,
+                'joined' => 0,
+                'left' => 0,
+                'closing' => 0,
+                'turnover_rate' => 0.0,
+            ],
+        ];
+        $halfDayAttendance = [
+            'record_count' => 0,
+            'employee_count' => 0,
+            'threshold_hours' => 8,
+            'records' => [],
+        ];
+        $bankAccountAudit = [
+            'missing_count' => 0,
+            'duplicate_employee_count' => 0,
+            'invalid_bri_count' => 0,
+            'affected_employee_count' => 0,
+            'employees' => [],
+        ];
 
         if ($canManagePayroll) {
+            $education = $metrics->educationDistribution();
+            $turnover = $metrics->turnoverByCompany($month);
+            $halfDayAttendance = $metrics->halfDayAttendance($month);
+            $bankAccountAudit = $metrics->bankAccountAudit();
             $stats = [
                 'employees' => Karyawan::query()->count(),
                 'activeEmployees' => Karyawan::query()
@@ -56,6 +95,8 @@ class DashboardController extends Controller
                     ->whereIn('status', ['processed', 'paid'])
                     ->latest('pay_date')
                     ->value('total_net') ?? 0),
+                'halfDayEmployees' => $halfDayAttendance['employee_count'],
+                'halfDayRecords' => $halfDayAttendance['record_count'],
             ];
             $recentPayrollPeriods = PayrollPeriod::query()
                 ->latest('start_date')
@@ -75,11 +116,38 @@ class DashboardController extends Controller
             'stats' => $stats,
             'recentPayrollPeriods' => $recentPayrollPeriods,
             'today' => now()->locale('id')->translatedFormat('d M Y'),
+            'dashboardMonth' => [
+                'value' => $month->format('Y-m'),
+                'label' => $month->locale('id')->translatedFormat('F Y'),
+            ],
+            'educationStats' => $education,
+            'turnoverByCompany' => $turnover,
+            'halfDayAttendance' => $halfDayAttendance,
+            'bankAccountAudit' => $bankAccountAudit,
             'permissions' => [
                 'superAdmin' => $request->user()->can('access-super-admin-dashboard'),
                 'managePayroll' => $canManagePayroll,
                 'developer' => $request->user()->can('access-developer-settings'),
             ],
         ]);
+    }
+
+    private function selectedMonth(Request $request): CarbonImmutable
+    {
+        $value = trim((string) $request->query('month', ''));
+
+        if ($value !== '') {
+            try {
+                $month = CarbonImmutable::createFromFormat('!Y-m', $value);
+
+                if ($month !== false && $month->format('Y-m') === $value) {
+                    return $month->startOfMonth();
+                }
+            } catch (Throwable) {
+                //
+            }
+        }
+
+        return CarbonImmutable::now()->startOfMonth();
     }
 }
