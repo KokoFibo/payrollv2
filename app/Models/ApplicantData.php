@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'applicant_id',
     'email',
     'nama',
+    'nama_ibu_kandung',
     'hp',
     'telp',
     'tempat_lahir',

@@ -18,6 +18,7 @@ use Illuminate\Support\Str;
     'nip',
     'source_applicant_id',
     'nama',
+    'nama_ibu_kandung',
     'email',
     'hp',
     'telepon',
@@ -90,6 +91,7 @@ class Karyawan extends Model
     ];
 
     protected $hidden = [
+        'no_identitas_hash',
         'nomor_rekening_hash',
     ];
 
@@ -97,9 +99,6 @@ class Karyawan extends Model
     {
         return [
             'nip' => 'integer',
-            'no_identitas' => 'encrypted',
-            'nomor_rekening' => 'encrypted',
-            'no_npwp' => 'encrypted',
             'tanggal_lahir' => 'date',
             'tanggal_bergabung' => 'date',
             'tanggal_resigned' => 'date',
@@ -142,6 +141,7 @@ class Karyawan extends Model
             }
 
             $karyawan->nomor_rekening_hash = karyawan_blind_index($karyawan->nomor_rekening);
+            $karyawan->no_identitas_hash = karyawan_blind_index($karyawan->no_identitas);
         });
     }
 

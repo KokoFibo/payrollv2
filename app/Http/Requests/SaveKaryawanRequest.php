@@ -40,6 +40,7 @@ class SaveKaryawanRequest extends FormRequest
 
         return [
             'nama' => ['required', 'string', 'max:255'],
+            'nama_ibu_kandung' => ['required', 'string', 'min:2', 'max:100'],
             'email' => [
                 'nullable',
                 'email',
@@ -154,6 +155,16 @@ class SaveKaryawanRequest extends FormRequest
             'pendidikan' => ['nullable', Rule::in(KaryawanOptions::PENDIDIKAN)],
             'jurusan' => ['nullable', 'string', 'max:100'],
             'nama_kampus' => ['nullable', 'string', 'max:255'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'nama_ibu_kandung.required' => 'Nama ibu kandung wajib diisi.',
         ];
     }
 }

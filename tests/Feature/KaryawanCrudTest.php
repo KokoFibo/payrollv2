@@ -38,6 +38,7 @@ function validEmployeePayload(array $overrides = []): array
 {
     return array_merge([
         'nama' => 'Budi Santoso',
+        'nama_ibu_kandung' => 'Siti Aminah',
         'email' => 'budi@example.com',
         'hp' => '081234567890',
         'telepon' => '021555000',
@@ -136,6 +137,21 @@ test('employee list flags incomplete records and exposes their nip', function ()
             ->where('incompleteEmployees.0.uuid', $employee->uuid));
 });
 
+test('employee with an incomplete mother name is not flagged incomplete', function () {
+    $admin = User::factory()->create(['role' => 6]);
+    Karyawan::factory()->create([
+        'nama_ibu_kandung' => null,
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+    ]);
+
+    $this->actingAs($admin)
+        ->get('/admin/employees')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('karyawans.data.0.is_incomplete', false)
+            ->where('incompleteEmployees', []));
+});
+
 test('employee pages reject users below admin', function () {
     $user = User::factory()->create(['role' => 4]);
 
@@ -185,6 +201,20 @@ test('employee creation requires payroll method base salary and overtime', funct
     expect(Karyawan::withoutGlobalScopes()->count())->toBe(0);
 });
 
+test('employee creation requires a mother name', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $payload = validEmployeePayload();
+    unset($payload['nama_ibu_kandung']);
+
+    $this->actingAs($admin)
+        ->post('/admin/employees', $payload)
+        ->assertSessionHasErrors([
+            'nama_ibu_kandung' => 'Nama ibu kandung wajib diisi.',
+        ]);
+
+    expect(Karyawan::withoutGlobalScopes()->count())->toBe(0);
+});
+
 test('an admin can create and update an employee', function () {
     $admin = User::factory()->create(['role' => 6]);
     $payload = validEmployeePayload();
@@ -199,6 +229,7 @@ test('an admin can create and update an employee', function () {
         ->and(Str::isUuid($karyawan->uuid))->toBeTrue()
         ->and($karyawan->outsource->value)->toBe('OS')
         ->and($karyawan->metode_penggajian)->toBe(PayrollMethod::Monthly)
+        ->and($karyawan->nama_ibu_kandung)->toBe('Siti Aminah')
         ->and($karyawan->gaji_pokok)->toBe(5_000_000)
         ->and($karyawan->tunjangan_housing)->toBe(400_000);
 
@@ -222,9 +253,11 @@ test('an admin can create and update an employee', function () {
 
     $rawKaryawan = DB::table('karyawans')->where('id', $karyawan->id)->first();
 
-    expect($rawKaryawan->no_identitas)->not->toBe('3273010505950001')
-        ->and($rawKaryawan->nomor_rekening)->not->toBe('1234567890')
-        ->and($rawKaryawan->no_npwp)->not->toBe('123456789')
+    expect($rawKaryawan->no_identitas)->toBe('3273010505950001')
+        ->and($rawKaryawan->nama_ibu_kandung)->toBe('Siti Aminah')
+        ->and($rawKaryawan->nomor_rekening)->toBe('1234567890')
+        ->and($rawKaryawan->no_npwp)->toBe('123456789')
+        ->and($rawKaryawan->no_identitas_hash)->toBe(karyawan_blind_index('3273010505950001'))
         ->and($rawKaryawan->nomor_rekening_hash)->toBe(karyawan_blind_index('1234567890'));
 
     expect((int) $rawKaryawan->nip)->toBe(1)

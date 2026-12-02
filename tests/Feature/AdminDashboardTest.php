@@ -1,5 +1,9 @@
 <?php
 
+use App\Enums\KaryawanStatus;
+use App\Models\AttendanceRecord;
+use App\Models\Company;
+use App\Models\Karyawan;
 use App\Models\User;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -18,4 +22,118 @@ test('renders the payroll dashboard with live summary data', function () {
 
 test('redirects guests from the payroll workspace to login', function () {
     $this->get('/admin')->assertRedirect(route('login'));
+});
+
+test('dashboard renders education turnover and half-day statistics for the selected month', function () {
+    $admin = User::factory()->create(['role' => 5, 'email_verified_at' => now()]);
+    $companyA = Company::factory()->create(['name' => 'Company A', 'code' => 'A']);
+    $companyB = Company::factory()->create(['name' => 'Company B', 'code' => 'B']);
+    $openingA = Karyawan::factory()->create([
+        'company_id' => $companyA->id,
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'tanggal_bergabung' => '2026-11-01',
+        'tanggal_resigned' => null,
+        'tanggal_blacklist' => null,
+        'pendidikan' => 'S1',
+    ]);
+    Karyawan::factory()->create([
+        'company_id' => $companyA->id,
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'tanggal_bergabung' => '2026-12-03',
+        'tanggal_resigned' => null,
+        'tanggal_blacklist' => null,
+        'pendidikan' => 'SMA/SMK',
+    ]);
+    Karyawan::factory()->create([
+        'company_id' => $companyA->id,
+        'status_karyawan' => KaryawanStatus::Resigned->value,
+        'tanggal_bergabung' => '2026-10-01',
+        'tanggal_resigned' => '2026-12-10',
+        'tanggal_blacklist' => null,
+        'pendidikan' => 'S2',
+    ]);
+    Karyawan::factory()->create([
+        'company_id' => $companyB->id,
+        'status_karyawan' => KaryawanStatus::Blacklist->value,
+        'tanggal_bergabung' => '2026-09-01',
+        'tanggal_resigned' => null,
+        'tanggal_blacklist' => '2026-12-15',
+        'pendidikan' => 'S1',
+    ]);
+    $halfDayEmployee = Karyawan::factory()->create([
+        'company_id' => $companyB->id,
+        'status_karyawan' => KaryawanStatus::Pkwtt->value,
+        'tanggal_bergabung' => '2026-12-05',
+        'tanggal_resigned' => null,
+        'tanggal_blacklist' => null,
+        'pendidikan' => null,
+    ]);
+    AttendanceRecord::factory()->for($openingA)->create([
+        'attendance_date' => '2026-12-02',
+        'status' => 'present',
+        'worked_hours' => 7,
+        'late_penalty_hours' => null,
+        'holiday_worked_hours' => 0,
+    ]);
+    $earlyLeaveEmployee = Karyawan::factory()->create([
+        'company_id' => $companyA->id,
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'tanggal_bergabung' => '2026-11-15',
+        'tanggal_resigned' => null,
+        'tanggal_blacklist' => null,
+        'pendidikan' => 'D3',
+    ]);
+    AttendanceRecord::factory()->for($earlyLeaveEmployee)->create([
+        'attendance_date' => '2026-12-03',
+        'status' => 'late',
+        'worked_hours' => 7,
+        'late_penalty_hours' => 1,
+        'holiday_worked_hours' => 0,
+    ]);
+    AttendanceRecord::factory()->for($halfDayEmployee)->create([
+        'attendance_date' => '2026-12-04',
+        'status' => 'present',
+        'worked_hours' => 6,
+        'late_penalty_hours' => null,
+        'holiday_worked_hours' => 0,
+    ]);
+
+    $this->actingAs($admin)
+        ->get('/admin?month=2026-12')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Dashboard')
+            ->where('dashboardMonth.value', '2026-12')
+            ->where('educationStats.total', 4)
+            ->where('educationStats.items.0.level', 'SMA/SMK')
+            ->where('educationStats.items.1.level', 'D3')
+            ->where('educationStats.items.2.level', 'S1')
+            ->where('educationStats.items.2.total', 1)
+            ->where('turnoverByCompany.items.0.company_name', 'Company A')
+            ->where('turnoverByCompany.items.0.opening', 3)
+            ->where('turnoverByCompany.items.0.joined', 1)
+            ->where('turnoverByCompany.items.0.left', 1)
+            ->where('turnoverByCompany.items.0.closing', 3)
+            ->where('turnoverByCompany.items.1.company_name', 'Company B')
+            ->where('turnoverByCompany.items.1.left', 1)
+            ->where('halfDayAttendance.record_count', 2)
+            ->where('halfDayAttendance.employee_count', 2)
+            ->where('stats.halfDayEmployees', 2));
+});
+
+test('turnover month refresh only reloads turnover props', function () {
+    $admin = User::factory()->create(['role' => 5, 'email_verified_at' => now()]);
+
+    $response = $this->actingAs($admin)
+        ->get('/admin?month=2026-12')
+        ->assertOk();
+
+    $response->assertInertia(fn (Assert $page) => $page
+        ->component('Dashboard')
+        ->reloadOnly(['turnoverByCompany', 'dashboardMonth'], fn (Assert $reload) => $reload
+            ->has('turnoverByCompany')
+            ->where('dashboardMonth.value', '2026-12')
+            ->missing('stats')
+            ->missing('educationStats')
+            ->missing('halfDayAttendance')));
 });

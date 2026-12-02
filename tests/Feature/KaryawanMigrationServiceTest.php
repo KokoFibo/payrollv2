@@ -45,6 +45,8 @@ test('legacy employee fields are mapped to renamed employee columns', function (
     'contact darurat 2' => ['hp2', 'contact_darurat_2', '082222222222'],
     'hubungan 1' => ['hubungan1', 'hubungan_1', 'Orang tua'],
     'hubungan 2' => ['hubungan2', 'hubungan_2', 'Saudara'],
+    'nama ibu' => ['nama_ibu', 'nama_ibu_kandung', 'Siti Aminah'],
+    'mother name' => ['mother_name', 'nama_ibu_kandung', 'Siti Aminah'],
 ]);
 
 test('source row maps legacy employee id to nip without a uuid id', function () {

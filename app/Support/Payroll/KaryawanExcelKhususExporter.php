@@ -14,6 +14,7 @@ class KaryawanExcelKhususExporter
     private const Headers = [
         'NIP',
         'Nama Karyawan',
+        'Nama Ibu Kandung',
         'NIK/Passport',
         'Nomor Identitas',
         'Tempat Lahir',
@@ -35,7 +36,7 @@ class KaryawanExcelKhususExporter
     ];
 
     private const ColumnWidths = [
-        12, 32, 18, 22, 18, 14, 16, 36, 36, 30, 18, 16, 28, 24, 24, 24,
+        12, 32, 32, 18, 22, 18, 14, 16, 36, 36, 30, 18, 16, 28, 24, 24, 24,
         18, 18, 24, 22,
     ];
 
@@ -157,6 +158,7 @@ class KaryawanExcelKhususExporter
         $values = [
             $karyawan->nip,
             $karyawan->nama,
+            $karyawan->nama_ibu_kandung,
             $karyawan->jenis_identitas,
             $this->textValue($karyawan->no_identitas),
             $karyawan->tempat_lahir,

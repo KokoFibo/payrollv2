@@ -1,6 +1,6 @@
 <script setup>
-import { computed } from "vue";
-import { Head, Link, usePage } from "@inertiajs/vue3";
+import { computed, ref } from "vue";
+import { Head, Link, router, usePage } from "@inertiajs/vue3";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 import StatCard from "@/Components/Admin/StatCard.vue";
@@ -9,10 +9,38 @@ const props = defineProps({
     stats: { type: Object, required: true },
     recentPayrollPeriods: { type: Array, required: true },
     today: { type: String, required: true },
+    dashboardMonth: { type: Object, required: true },
+    educationStats: { type: Object, required: true },
+    turnoverByCompany: { type: Object, required: true },
+    halfDayAttendance: { type: Object, required: true },
 });
 
 const page = usePage();
 const permissions = computed(() => page.props.auth?.can ?? {});
+const initialMonth = props.dashboardMonth.value.split("-").map(Number);
+const selectedYear = ref(initialMonth[0]);
+const selectedMonthNumber = ref(initialMonth[1]);
+const turnoverLoading = ref(false);
+const currentYear = new Date().getFullYear();
+const monthOptions = [
+    "Januari",
+    "Februari",
+    "Maret",
+    "April",
+    "Mei",
+    "Juni",
+    "Juli",
+    "Agustus",
+    "September",
+    "Oktober",
+    "November",
+    "Desember",
+].map((label, index) => ({ label, value: index + 1 }));
+const yearOptions = Array.from({ length: 13 }, (_, index) => {
+    const year = currentYear - 10 + index;
+
+    return { label: String(year), value: year };
+});
 
 const rupiah = new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -68,6 +96,37 @@ const quickLinks = computed(() => {
 
     return links;
 });
+
+function refreshTurnover() {
+    turnoverLoading.value = true;
+    const month = `${selectedYear.value}-${String(selectedMonthNumber.value).padStart(2, "0")}`;
+
+    router.reload({
+        data: {
+            month,
+        },
+        only: ["turnoverByCompany", "dashboardMonth"],
+        preserveState: true,
+        preserveScroll: true,
+        onFinish: () => {
+            turnoverLoading.value = false;
+        },
+    });
+}
+
+function halfDayStatusSeverity(status) {
+    return status === "late" ? "warn" : "success";
+}
+
+function formatDate(value) {
+    if (!value) {
+        return "-";
+    }
+
+    const [year, month, day] = value.split("-");
+
+    return `${day}/${month}/${year}`;
+}
 </script>
 
 <template>
@@ -125,6 +184,139 @@ const quickLinks = computed(() => {
                     />
                 </div>
             </section>
+
+            <div class="grid grid-cols-1 gap-4 xl:grid-cols-3">
+                <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+                    <template #title>
+                        <div class="px-1">
+                            <h2 class="text-base font-bold text-slate-950 dark:text-white">Statistik pendidikan</h2>
+                            <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">
+                                {{ educationStats.total.toLocaleString("id-ID") }} karyawan aktif berdasarkan pendidikan.
+                            </p>
+                        </div>
+                    </template>
+                    <template #content>
+                        <div v-if="educationStats.items.length" class="space-y-3">
+                            <div v-for="item in educationStats.items" :key="item.level">
+                                <div class="flex items-center justify-between gap-3">
+                                    <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">{{ item.level }}</span>
+                                    <span class="text-xs font-bold tabular-nums text-slate-900 dark:text-white">
+                                        {{ item.total.toLocaleString("id-ID") }}
+                                        <span class="font-normal text-slate-400">({{ item.percentage }}%)</span>
+                                    </span>
+                                </div>
+                                <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                                    <div class="h-full rounded-full bg-brand-500" :style="{ width: `${Math.max(item.percentage, item.total > 0 ? 2 : 0)}%` }" />
+                                </div>
+                            </div>
+                        </div>
+                        <EmptyState v-else title="Belum ada data pendidikan" description="Data pendidikan karyawan aktif belum tersedia." icon="pi pi-graduation-cap" />
+                    </template>
+                </Card>
+
+                <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900 xl:col-span-2">
+                    <template #title>
+                        <div class="flex flex-col gap-3 px-1 lg:flex-row lg:items-center lg:justify-between">
+                            <div>
+                                <h2 class="text-base font-bold text-slate-950 dark:text-white">Turnover per company</h2>
+                                <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">
+                                    Turnover memakai karyawan Resigned dan Blacklist.
+                                </p>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <Select
+                                    v-model="selectedMonthNumber"
+                                    :options="monthOptions"
+                                    option-label="label"
+                                    option-value="value"
+                                    aria-label="Bulan turnover"
+                                    class="w-36"
+                                    @change="refreshTurnover"
+                                />
+                                <Select
+                                    v-model="selectedYear"
+                                    :options="yearOptions"
+                                    option-label="label"
+                                    option-value="value"
+                                    aria-label="Tahun turnover"
+                                    class="w-28"
+                                    @change="refreshTurnover"
+                                />
+                                <Tag severity="secondary">
+                                    Rate total {{ turnoverByCompany.totals.turnover_rate }}%
+                                </Tag>
+                            </div>
+                        </div>
+                    </template>
+                    <template #content>
+                        <ProgressBar v-if="turnoverLoading" mode="indeterminate" class="mb-3 h-1" />
+                        <DataTable :value="turnoverByCompany.items" size="small" scrollable>
+                            <template #empty>
+                                <EmptyState title="Belum ada data turnover" description="Belum ada karyawan pada periode ini." icon="pi pi-building" />
+                            </template>
+                            <Column field="company_name" header="Company" style="min-width: 180px" />
+                            <Column field="opening" header="Awal" style="min-width: 75px" />
+                            <Column field="joined" header="Masuk" style="min-width: 75px" />
+                            <Column field="left" header="Keluar" style="min-width: 75px" />
+                            <Column field="closing" header="Akhir" style="min-width: 75px" />
+                            <Column header="Turnover" style="min-width: 90px">
+                                <template #body="{ data }">
+                                    <span class="font-semibold" :class="data.turnover_rate > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500'">
+                                        {{ data.turnover_rate }}%
+                                    </span>
+                                </template>
+                            </Column>
+                        </DataTable>
+                    </template>
+                </Card>
+            </div>
+
+            <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+                <template #title>
+                    <div class="flex flex-col gap-3 px-1 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                            <h2 class="text-base font-bold text-slate-950 dark:text-white">Karyawan masuk setengah hari</h2>
+                            <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">
+                                Jam kerja sebelum potongan keterlambatan kurang dari {{ halfDayAttendance.threshold_hours }} jam.
+                            </p>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <Tag severity="warn">{{ halfDayAttendance.employee_count }} karyawan</Tag>
+                            <Tag severity="secondary">{{ halfDayAttendance.record_count }} record</Tag>
+                        </div>
+                    </div>
+                </template>
+                <template #content>
+                    <DataTable :value="halfDayAttendance.records" paginator :rows="8" :rows-per-page-options="[8, 15, 25]" scrollable>
+                        <template #empty>
+                            <EmptyState title="Tidak ada kerja setengah hari" description="Tidak ada jam kerja di bawah 8 jam setelah potongan keterlambatan dikeluarkan." icon="pi pi-clock" />
+                        </template>
+                        <Column header="Tanggal" style="min-width: 105px">
+                            <template #body="{ data }">{{ formatDate(data.attendance_date) }}</template>
+                        </Column>
+                        <Column header="Karyawan" style="min-width: 190px">
+                            <template #body="{ data }">
+                                <p class="font-semibold text-slate-900 dark:text-white">{{ data.employee_name }}</p>
+                                <p class="mt-0.5 text-xs text-slate-500">{{ data.employee_nip }} · {{ data.company_name }}</p>
+                            </template>
+                        </Column>
+                        <Column header="Jam sebelum potongan" style="min-width: 145px">
+                            <template #body="{ data }"><span class="font-semibold">{{ data.base_hours_before_penalty }} jam</span></template>
+                        </Column>
+                        <Column header="Potongan terlambat" style="min-width: 135px">
+                            <template #body="{ data }">{{ data.late_penalty_hours }} jam</template>
+                        </Column>
+                        <Column header="Jam tercatat" style="min-width: 110px">
+                            <template #body="{ data }">{{ data.worked_hours }} jam</template>
+                        </Column>
+                        <Column header="Status" style="min-width: 90px">
+                            <template #body="{ data }">
+                                <Tag :severity="halfDayStatusSeverity(data.status)">{{ data.status }}</Tag>
+                            </template>
+                        </Column>
+                    </DataTable>
+                </template>
+            </Card>
 
             <div class="grid grid-cols-1 gap-4 xl:grid-cols-3">
                 <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900 xl:col-span-2">

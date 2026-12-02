@@ -45,7 +45,7 @@ class AiSearchSchema
     public function defaultSelect(string $scope): array
     {
         return $scope === self::Employee
-            ? ['nip', 'nama', 'company_name', 'department_name', 'jabatan_name', 'status_karyawan', 'pendidikan', 'jurusan', 'nama_kampus']
+            ? ['nip', 'nama', 'nama_ibu_kandung', 'company_name', 'department_name', 'jabatan_name', 'status_karyawan', 'pendidikan', 'jurusan', 'nama_kampus']
             : ['attendance_date', 'employee_nip', 'employee_name', 'employee_status', 'company_name', 'department_name', 'status', 'shift', 'first_in', 'last_out', 'worked_hours', 'overtime_hours', 'requires_review'];
     }
 
@@ -59,6 +59,7 @@ class AiSearchSchema
         return [
             'nip' => $this->field('NIP', 'karyawans.nip', 'identifier', true, true),
             'nama' => $this->field('Nama', 'karyawans.nama', 'text', true, true),
+            'nama_ibu_kandung' => $this->field('Nama Ibu Kandung', 'karyawans.nama_ibu_kandung', 'text', true, false),
             'email' => $this->field('Email', 'karyawans.email', 'text', true, true),
             'hp' => $this->field('No. HP', 'karyawans.hp', 'text', true, false),
             'telepon' => $this->field('Telepon', 'karyawans.telepon', 'text', true, false),

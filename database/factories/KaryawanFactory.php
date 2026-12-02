@@ -26,6 +26,7 @@ class KaryawanFactory extends Factory
         return [
             'nip' => fake()->unique()->numberBetween(10000, 999999),
             'nama' => fake()->name(),
+            'nama_ibu_kandung' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
             'hp' => fake()->phoneNumber(),
             'tempat_lahir' => fake()->city(),

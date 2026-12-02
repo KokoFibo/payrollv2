@@ -45,6 +45,9 @@ const importSection = ref("rekap");
 const filtersExpanded = ref(false);
 const searchTimer = ref(null);
 const notesVisible = ref(false);
+const detailDialogVisible = ref(false);
+const detailLoading = ref(false);
+const detailData = ref(null);
 const aiPrompt = ref("");
 const aiResult = ref(null);
 const aiToken = ref("");
@@ -898,6 +901,37 @@ function toggleNotes() {
     notesVisible.value = !notesVisible.value;
 }
 
+async function openDetail(record) {
+    if (!record?.id) {
+        return;
+    }
+
+    detailDialogVisible.value = true;
+    detailLoading.value = true;
+    detailData.value = null;
+
+    try {
+        const response = await fetch(route("admin.attendance.detail", record.id), {
+            headers: {
+                Accept: "application/json",
+                "X-Requested-With": "XMLHttpRequest",
+            },
+        });
+
+        if (!response.ok) {
+            throw new Error("Detail attendance tidak dapat dimuat.");
+        }
+
+        detailData.value = await response.json();
+    } catch (error) {
+        detailData.value = {
+            error: error.message,
+        };
+    } finally {
+        detailLoading.value = false;
+    }
+}
+
 function changeCompany() {
     filters.directorateId = null;
     filters.departmentId = null;
@@ -1474,6 +1508,17 @@ function statusSeverity(status) {
                                         />
                                         <Button
                                             v-if="record.has_attendance"
+                                            icon="pi pi-eye"
+                                            size="small"
+                                            text
+                                            rounded
+                                            severity="secondary"
+                                            aria-label="Detail rekap bulanan"
+                                            title="Detail rekap bulanan"
+                                            @click="openDetail(record)"
+                                        />
+                                        <Button
+                                            v-if="record.has_attendance"
                                             icon="pi pi-trash"
                                             text
                                             rounded
@@ -1747,6 +1792,17 @@ function statusSeverity(status) {
                                     class="flex flex-wrap items-center justify-end gap-1 rounded-lg bg-white px-1 py-1 dark:bg-slate-900"
                                 >
                                     <Button
+                                        v-if="data.has_attendance"
+                                        icon="pi pi-eye"
+                                        size="small"
+                                        text
+                                        rounded
+                                        severity="secondary"
+                                        aria-label="Detail rekap bulanan"
+                                        title="Detail rekap bulanan"
+                                        @click="openDetail(data)"
+                                    />
+                                    <Button
                                         v-if="data.requires_review"
                                         icon="pi pi-check"
                                         size="small"
@@ -1796,6 +1852,99 @@ function statusSeverity(status) {
                 </template>
             </Card>
         </div>
+
+        <Dialog
+            v-model:visible="detailDialogVisible"
+            :header="detailData?.employee
+                ? `Rekap ${detailData.employee.name} · ${detailData.period.label}`
+                : 'Detail rekap attendance'"
+            modal
+            class="attendance-responsive-dialog w-full max-w-6xl"
+        >
+            <div class="max-h-[calc(100dvh-8rem)] space-y-5 overflow-y-auto pr-1 sm:max-h-[78vh]">
+                <ProgressBar v-if="detailLoading" mode="indeterminate" />
+
+                <Message v-if="detailData?.error" severity="error" :closable="false">
+                    {{ detailData.error }}
+                </Message>
+
+                <template v-if="detailData?.summary">
+                    <div class="rounded-xl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-950/40">
+                        <p class="font-semibold text-slate-900 dark:text-white">{{ detailData.employee.name }}</p>
+                        <p class="mt-1 text-xs text-slate-500">
+                            NIP {{ detailData.employee.nip }} · {{ detailData.employee.company }} · {{ detailData.period.label }}
+                        </p>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
+                        <div
+                            v-for="metric in [
+                                ['Jam kerja', detailData.summary.worked_hours, 'jam'],
+                                ['Jam lembur', detailData.summary.overtime_hours, 'jam'],
+                                ['Kerja libur', detailData.summary.holiday_worked_hours, 'jam'],
+                                ['Lembur libur', detailData.summary.holiday_overtime_hours, 'jam'],
+                                ['Terlambat', detailData.summary.late_minutes, 'menit'],
+                                ['Bonus malam', detailData.summary.night_shift_allowance, 'jam'],
+                            ]"
+                            :key="metric[0]"
+                            class="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900"
+                        >
+                            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{{ metric[0] }}</p>
+                            <p class="mt-1 text-lg font-extrabold text-slate-950 dark:text-white">{{ metric[1] }}</p>
+                            <p class="text-[11px] text-slate-400">{{ metric[2] }}</p>
+                        </div>
+                    </div>
+
+                    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        <div class="rounded-xl border border-slate-200 p-3 text-xs dark:border-slate-800">
+                            <span class="text-slate-500">Jumlah record terlambat</span>
+                            <p class="mt-1 text-base font-bold">{{ detailData.summary.late_count }}</p>
+                        </div>
+                        <div class="rounded-xl border border-slate-200 p-3 text-xs dark:border-slate-800">
+                            <span class="text-slate-500">Potongan keterlambatan</span>
+                            <p class="mt-1 text-base font-bold">{{ detailData.summary.late_penalty_hours }} jam</p>
+                        </div>
+                        <div class="rounded-xl border border-slate-200 p-3 text-xs dark:border-slate-800">
+                            <span class="text-slate-500">Hari kerja</span>
+                            <p class="mt-1 text-base font-bold">{{ detailData.summary.worked_days }} hari</p>
+                        </div>
+                        <div class="rounded-xl border border-slate-200 p-3 text-xs dark:border-slate-800">
+                            <span class="text-slate-500">Hari setengah hari</span>
+                            <p class="mt-1 text-base font-bold">{{ detailData.summary.half_day_count }}</p>
+                        </div>
+                    </div>
+
+                    <DataTable :value="detailData.records" paginator :rows="10" :rows-per-page-options="[10, 25, 50]" scrollable>
+                        <Column header="Tanggal" style="min-width: 105px">
+                            <template #body="{ data }">{{ formatDate(data.attendance_date) }}</template>
+                        </Column>
+                        <Column field="shift" header="Shift" style="min-width: 80px" />
+                        <Column header="Masuk / Keluar" style="min-width: 155px">
+                            <template #body="{ data }">
+                                <span class="font-mono text-xs">{{ data.first_in || "-" }} / {{ data.second_out || data.first_out || "-" }}</span>
+                            </template>
+                        </Column>
+                        <Column header="Jam sebelum potongan" style="min-width: 135px">
+                            <template #body="{ data }">{{ data.base_hours_before_penalty }} jam</template>
+                        </Column>
+                        <Column field="worked_hours" header="Jam kerja" style="min-width: 90px" />
+                        <Column field="overtime_hours" header="Lembur" style="min-width: 90px" />
+                        <Column field="holiday_worked_hours" header="Kerja libur" style="min-width: 105px" />
+                        <Column field="holiday_overtime_hours" header="Lembur libur" style="min-width: 110px" />
+                        <Column field="late_minutes" header="Terlambat" style="min-width: 95px" />
+                        <Column field="night_shift_allowance" header="Bonus malam" style="min-width: 105px" />
+                        <Column field="status" header="Status" style="min-width: 90px" />
+                        <Column header="Review" style="min-width: 80px">
+                            <template #body="{ data }">
+                                <Tag :severity="data.requires_review ? 'danger' : 'success'">
+                                    {{ data.requires_review ? "Review" : "OK" }}
+                                </Tag>
+                            </template>
+                        </Column>
+                    </DataTable>
+                </template>
+            </div>
+        </Dialog>
 
         <Dialog v-model:visible="dialogVisible" :header="editingRecord ? 'Edit absensi' : 'Tambah absensi'" modal class="attendance-responsive-dialog w-full max-w-xl">
             <form class="space-y-4" @submit.prevent="save">

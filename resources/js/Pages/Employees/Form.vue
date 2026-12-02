@@ -19,6 +19,7 @@ const section = ref("pribadi");
 
 const defaults = {
     nama: "",
+    nama_ibu_kandung: "",
     email: "",
     hp: "",
     telepon: "",
@@ -218,6 +219,9 @@ function canEditPayrollField(field) {
                                 <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                                     <FormField label="Nama Lengkap" :error="form.errors.nama" required class="lg:col-span-2">
                                         <InputText v-model="form.nama" placeholder="Nama lengkap karyawan" class="w-full" />
+                                    </FormField>
+                                    <FormField label="Nama Ibu Kandung" :error="form.errors.nama_ibu_kandung" required>
+                                        <InputText v-model="form.nama_ibu_kandung" placeholder="Nama ibu kandung" class="w-full" />
                                     </FormField>
                                     <FormField label="Email" :error="form.errors.email">
                                         <InputText v-model="form.email" type="email" placeholder="nama@perusahaan.com" class="w-full" />

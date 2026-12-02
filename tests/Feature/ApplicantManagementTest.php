@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ApplicantStatus;
+use App\Enums\KaryawanStatus;
 use App\Models\ApplicantCompany;
 use App\Models\ApplicantData;
 use App\Models\Company;
@@ -62,6 +63,7 @@ test('accepting applicant creates employee without company and copies files', fu
     $company = createApplicantCompany('factory', 'Yifang Factory');
     $applicant = createApplicant($company, [
         'nama' => 'Accepted Candidate',
+        'nama_ibu_kandung' => 'Siti Aminah',
         'email' => 'accepted@example.com',
         'jenis_identitas' => 'Passport',
         'no_identitas' => 'A1234567',
@@ -92,6 +94,7 @@ test('accepting applicant creates employee without company and copies files', fu
         ->allFiles("employees/factory/{$applicant->applicant_id}");
 
     expect($employee->nama)->toBe('Accepted Candidate')
+        ->and($employee->nama_ibu_kandung)->toBe('Siti Aminah')
         ->and($employee->email)->toBe('accepted@example.com')
         ->and($employee->id_file_karyawan)->toBe($applicant->applicant_id)
         ->and($employee->tanggal_bergabung?->toDateString())->toBe('2026-11-28')
@@ -107,6 +110,15 @@ test('accepting applicant creates employee without company and copies files', fu
         ->and($bucketFiles)->toHaveCount(1)
         ->and($bucketFiles[0])->toStartWith("employees/factory/{$applicant->applicant_id}/");
 
+    $rawApplicant = DB::connection('applicant')->table('applicantdatas')->where('id', $applicant->id)->first();
+    $rawEmployee = DB::table('karyawans')->where('id', $employee->id)->first();
+
+    expect($rawApplicant->no_identitas)->toBe('A1234567')
+        ->and($rawApplicant->nama_ibu_kandung)->toBe('Siti Aminah');
+
+    expect($rawEmployee->nama_ibu_kandung)->toBe('Siti Aminah')
+        ->and($rawEmployee->no_identitas_hash)->toBe(karyawan_blind_index('A1234567'));
+
     $this->actingAs(User::factory()->create(['role' => 6]))
         ->patch(route('admin.applicants.status.update', $applicant->id), [
             'status' => ApplicantStatus::Accepted->value,
@@ -116,6 +128,62 @@ test('accepting applicant creates employee without company and copies files', fu
     expect(Karyawan::withoutGlobalScopes()->where('source_applicant_id', $applicant->id)->count())->toBe(1)
         ->and(Storage::disk('payroll_s3')->allFiles("employees/factory/{$applicant->applicant_id}"))
         ->toHaveCount(1);
+});
+
+test('accepting applicant rejects a NIK with a prior resigned or blacklist record', function (
+    KaryawanStatus $status,
+) {
+    $company = createPayrollCompany('factory', 'Yifang Factory');
+    $applicantCompany = createApplicantCompany('factory', 'Yifang Factory');
+    $employee = createEmployee($company, [
+        'nama' => 'Former Employee',
+        'nama_ibu_kandung' => 'Siti Aminah',
+        'no_identitas' => '3273010505950001',
+        'status_karyawan' => $status->value,
+        'tanggal_resigned' => $status === KaryawanStatus::Resigned ? '2025-01-10' : null,
+        'tanggal_blacklist' => $status === KaryawanStatus::Blacklist ? '2025-02-11' : null,
+    ]);
+    $applicant = createApplicant($applicantCompany, [
+        'nama' => 'Returning Candidate',
+        'nama_ibu_kandung' => 'Siti Aminah',
+        'email' => 'returning@example.com',
+        'no_identitas' => '3273010505950001',
+    ]);
+
+    $this->actingAs(User::factory()->create(['role' => 6]))
+        ->patch(route('admin.applicants.status.update', $applicant->id), [
+            'status' => ApplicantStatus::Accepted->value,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasErrors('status');
+
+    expect(session('errors')->first('status'))
+        ->toContain('Former Employee')
+        ->toContain($employee->status_karyawan->value);
+    expect($applicant->fresh()->recruitment_status)->toBe(ApplicantStatus::Applied);
+    expect(Karyawan::withoutGlobalScopes()->where('source_applicant_id', $applicant->id)->exists())->toBeFalse();
+})->with([
+    'resigned' => [KaryawanStatus::Resigned],
+    'blacklist' => [KaryawanStatus::Blacklist],
+]);
+
+test('accepting applicant rejects a missing identity number', function () {
+    $company = createApplicantCompany('factory', 'Yifang Factory');
+    $applicant = createApplicant($company, [
+        'nama_ibu_kandung' => 'Siti Aminah',
+        'no_identitas' => null,
+    ]);
+
+    $this->actingAs(User::factory()->create(['role' => 6]))
+        ->patch(route('admin.applicants.status.update', $applicant->id), [
+            'status' => ApplicantStatus::Accepted->value,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasErrors([
+            'status' => 'NIK applicant wajib diisi sebelum status diterima.',
+        ]);
+
+    expect(Karyawan::withoutGlobalScopes()->where('source_applicant_id', $applicant->id)->exists())->toBeFalse();
 });
 
 test('admin can upload a pdf employee document directly to the legacy bucket', function () {
@@ -285,11 +353,13 @@ function prepareApplicantDatabase(): void
             'nama', 'hp', 'telp', 'tempat_lahir', 'gender', 'status_pernikahan',
             'golongan_darah', 'agama', 'etnis', 'nama_contact_darurat',
             'contact_darurat_1', 'hubungan_1', 'nama_contact_darurat_2',
-            'contact_darurat_2', 'hubungan_2', 'jenis_identitas', 'no_identitas',
+            'contact_darurat_2', 'hubungan_2', 'jenis_identitas',
             'alamat_identitas', 'alamat_tinggal_sekarang',
         ] as $column) {
             $table->string($column)->nullable();
         }
+        $table->text('no_identitas')->nullable();
+        $table->text('nama_ibu_kandung')->nullable();
         $table->date('tgl_lahir')->nullable();
         $table->string('ptkp')->nullable();
         $table->integer('status')->default(0);
@@ -337,6 +407,8 @@ function createApplicant(ApplicantCompany $company, array $attributes = []): App
         'applicant_id' => 'AP'.fake()->unique()->numerify('##########'),
         'email' => fake()->unique()->safeEmail(),
         'nama' => 'Candidate',
+        'nama_ibu_kandung' => 'Siti Aminah',
+        'no_identitas' => fake()->unique()->numerify('################'),
         'status' => 1,
         'recruitment_status' => ApplicantStatus::Applied,
         ...$attributes,

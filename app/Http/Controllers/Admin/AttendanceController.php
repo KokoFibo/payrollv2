@@ -12,6 +12,7 @@ use App\Models\Jabatan;
 use App\Models\Karyawan;
 use App\Models\SpecialWorkSchedule;
 use App\Support\Attendance\AttendanceAnomalyScanner;
+use App\Support\Attendance\AttendanceMonthlySummaryService;
 use App\Support\Attendance\AttendanceRecordEditor;
 use App\Support\Attendance\AttendanceScheduleGuideData;
 use App\Support\Attendance\NationalHolidayResolver;
@@ -240,6 +241,21 @@ class AttendanceController extends Controller
                 'incomplete' => $this->dayQuery($attendanceDate)->where('has_missing_punch', true)->count(),
             ],
         ]);
+    }
+
+    public function detail(
+        AttendanceRecord $attendance,
+        AttendanceMonthlySummaryService $summary,
+    ): JsonResponse {
+        Gate::authorize('manage-payroll');
+
+        $karyawan = Karyawan::query()
+            ->with('company:id,name')
+            ->findOrFail($attendance->karyawan_id);
+
+        return response()->json(
+            $summary->build($karyawan, $attendance->attendance_date->toImmutable()),
+        );
     }
 
     public function store(Request $request): RedirectResponse

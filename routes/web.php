@@ -104,6 +104,8 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
         Route::get('/ai-search/export', [AiSearchController::class, 'exportAttendance'])
             ->name('ai-search.export');
         Route::get('/anomalies', [AttendanceController::class, 'scanAnomalies'])->name('anomalies');
+        Route::get('/{attendance}/detail', [AttendanceController::class, 'detail'])
+            ->name('detail');
         Route::get('/schedule-guide', [AttendanceScheduleGuideController::class, 'download'])
             ->name('schedule-guide.download');
         Route::post('/import', [AttendanceImportController::class, 'store'])->name('import');

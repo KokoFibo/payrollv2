@@ -72,6 +72,7 @@ function date(value) {
                         <template #content>
                             <dl class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                                 <div><dt class="text-xs text-slate-400">Nama</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(employee.nama) }}</dd></div>
+                                <div><dt class="text-xs text-slate-400">Nama ibu kandung</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(employee.nama_ibu_kandung) }}</dd></div>
                                 <div><dt class="text-xs text-slate-400">Email</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(employee.email) }}</dd></div>
                                 <div><dt class="text-xs text-slate-400">No. HP</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(employee.hp) }}</dd></div>
                                 <div><dt class="text-xs text-slate-400">Tempat lahir</dt><dd class="mt-1 font-semibold text-slate-900 dark:text-white">{{ display(employee.tempat_lahir) }}</dd></div>

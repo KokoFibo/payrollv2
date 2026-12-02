@@ -1425,3 +1425,71 @@ test('non admin cannot resolve or delete attendance review', function () {
 
     expect($record->refresh()->requires_review)->toBeTrue();
 });
+
+test('attendance detail returns the selected employee monthly summary', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $company = Company::factory()->create(['name' => 'Detail Company']);
+    $employee = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nama' => 'Monthly Detail Employee',
+        'nip' => 88001,
+    ]);
+    $firstRecord = AttendanceRecord::factory()->for($employee)->create([
+        'attendance_date' => '2026-12-02',
+        'status' => 'present',
+        'worked_hours' => 7,
+        'overtime_hours' => 1,
+        'holiday_worked_hours' => 0,
+        'holiday_overtime_hours' => 0,
+        'late_minutes' => 0,
+        'late_penalty_hours' => null,
+        'night_shift_allowance' => 1,
+        'worked_days' => 1,
+    ]);
+    AttendanceRecord::factory()->for($employee)->create([
+        'attendance_date' => '2026-12-03',
+        'status' => 'late',
+        'worked_hours' => 7,
+        'overtime_hours' => 0,
+        'holiday_worked_hours' => 0,
+        'holiday_overtime_hours' => 0,
+        'late_minutes' => 20,
+        'late_penalty_hours' => 1,
+        'night_shift_allowance' => 0,
+        'worked_days' => 1,
+    ]);
+    AttendanceRecord::factory()->for($employee)->create([
+        'attendance_date' => '2026-12-04',
+        'status' => 'present',
+        'worked_hours' => 0,
+        'overtime_hours' => 0,
+        'holiday_worked_hours' => 14,
+        'holiday_overtime_hours' => 2,
+        'late_minutes' => 0,
+        'late_penalty_hours' => null,
+        'night_shift_allowance' => 1,
+        'worked_days' => 1,
+    ]);
+
+    $this->actingAs($admin)
+        ->getJson(route('admin.attendance.detail', $firstRecord))
+        ->assertOk()
+        ->assertJsonPath('employee.name', 'Monthly Detail Employee')
+        ->assertJsonPath('employee.company', 'Detail Company')
+        ->assertJsonPath('period.value', '2026-12')
+        ->assertJsonPath('summary.worked_hours', 14)
+        ->assertJsonPath('summary.overtime_hours', 1)
+        ->assertJsonPath('summary.holiday_worked_hours', 14)
+        ->assertJsonPath('summary.holiday_overtime_hours', 2)
+        ->assertJsonPath('summary.late_minutes', 20)
+        ->assertJsonPath('summary.late_count', 1)
+        ->assertJsonPath('summary.late_penalty_hours', 1)
+        ->assertJsonPath('summary.night_shift_allowance', 2)
+        ->assertJsonPath('summary.worked_days', 3)
+        ->assertJsonPath('summary.half_day_count', 2)
+        ->assertJsonPath('summary.record_count', 3);
+
+    $this->actingAs(User::factory()->create(['role' => 4]))
+        ->getJson(route('admin.attendance.detail', $firstRecord))
+        ->assertForbidden();
+});
