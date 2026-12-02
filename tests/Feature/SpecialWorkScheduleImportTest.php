@@ -19,9 +19,18 @@ test('admin can download the attendance schedule guide', function () {
 
 test('schedule guide workbook returns downloadable workbook content', function () {
     $contents = AttendanceScheduleGuideController::templateContents();
+    $path = tempnam(sys_get_temp_dir(), 'schedule-guide-');
+    file_put_contents($path, $contents);
+    $archive = new ZipArchive;
 
-    expect(str_starts_with($contents, "PK\x03\x04"))->toBeTrue()
-        ->and(strlen($contents))->toBeGreaterThan(15_000);
+    expect($archive->open($path))->toBeTrue();
+    $hasScheduleSheet = $archive->locateName('xl/worksheets/sheet1.xml') !== false;
+    $hasRulesSheet = $archive->locateName('xl/worksheets/sheet2.xml') !== false;
+    $archive->close();
+    unlink($path);
+
+    expect($hasScheduleSheet)->toBeTrue()
+        ->and($hasRulesSheet)->toBeTrue();
 });
 
 test('attendance page renders schedule rules and stored special schedules', function () {
