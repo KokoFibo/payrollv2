@@ -174,7 +174,7 @@ test('dashboard reports missing duplicate and invalid BRI accounts', function ()
         'nama' => 'Valid BRI',
         'status_karyawan' => KaryawanStatus::Pkwt->value,
         'nama_bank' => 'BRI',
-        'nomor_rekening' => '0012345678901234',
+        'nomor_rekening' => '001234567890123',
     ]);
 
     $this->actingAs($admin)

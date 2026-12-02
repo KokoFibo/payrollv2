@@ -76,7 +76,11 @@ class SaveKaryawanRequest extends FormRequest
             'agama' => ['nullable', Rule::in(KaryawanOptions::AGAMA)],
             'etnis_id' => ['nullable', 'integer', 'exists:etnis,id'],
             'jenis_identitas' => ['nullable', Rule::in(['KTP', 'SIM', 'Paspor'])],
-            'no_identitas' => ['nullable', 'string', 'max:50'],
+            'no_identitas' => Rule::when(
+                $this->input('jenis_identitas') === 'KTP',
+                ['required', 'string', 'digits:16'],
+                ['nullable', 'string', 'max:50'],
+            ),
             'alamat_identitas' => ['nullable', 'string', 'max:255'],
             'alamat_tinggal_sekarang' => ['nullable', 'string', 'max:255'],
             'status_karyawan' => ['required', Rule::enum(KaryawanStatus::class)],
@@ -102,7 +106,7 @@ class SaveKaryawanRequest extends FormRequest
                 'string',
                 Rule::when(
                     $this->input('nama_bank') === 'BRI',
-                    ['digits:16'],
+                    ['digits:15'],
                     ['max:30'],
                 ),
                 function (string $attribute, mixed $value, Closure $fail) use ($karyawan): void {
@@ -146,7 +150,7 @@ class SaveKaryawanRequest extends FormRequest
             'potongan_jkk' => ['boolean'],
             'potongan_jkm' => ['boolean'],
             'potongan_kesehatan' => ['boolean'],
-            'no_npwp' => ['nullable', 'string', 'max:50'],
+            'no_npwp' => ['nullable', 'string', 'digits:16'],
             'ptkp' => ['nullable', Rule::in(array_keys(KaryawanOptions::PTKP))],
             'nama_contact_darurat' => ['nullable', 'string', 'max:255'],
             'nama_contact_darurat_2' => ['nullable', 'string', 'max:255'],
@@ -167,7 +171,9 @@ class SaveKaryawanRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'nomor_rekening.digits' => 'Nomor rekening BRI harus tepat 16 digit angka.',
+            'nomor_rekening.digits' => 'Nomor rekening BRI harus tepat 15 digit angka.',
+            'no_npwp.digits' => 'Nomor NPWP harus tepat 16 digit angka.',
+            'no_identitas.digits' => 'Nomor KTP harus tepat 16 digit angka.',
         ];
     }
 }

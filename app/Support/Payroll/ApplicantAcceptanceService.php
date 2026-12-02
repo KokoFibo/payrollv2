@@ -105,6 +105,7 @@ class ApplicantAcceptanceService
                     'alamat_tinggal_sekarang' => $applicant->alamat_tinggal_sekarang,
                     'nama_bank' => $applicant->nomor_rekening ? 'BRI' : null,
                     'nomor_rekening' => $applicant->nomor_rekening,
+                    'no_npwp' => $applicant->no_npwp,
                     'status_karyawan' => KaryawanStatus::Pkwt,
                     'tanggal_bergabung' => $acceptedOn,
                     'company_id' => null,

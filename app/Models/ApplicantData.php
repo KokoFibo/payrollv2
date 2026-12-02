@@ -39,6 +39,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'alamat_tinggal_sekarang',
     'nama_bank',
     'nomor_rekening',
+    'no_npwp',
     'pendidikan',
     'jurusan',
     'nama_kampus',

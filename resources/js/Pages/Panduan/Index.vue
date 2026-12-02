@@ -94,7 +94,7 @@ const allModuleGuides = [
         steps: [
             "Periksa angka Employees dan jumlah karyawan aktif.",
             "Lihat Attendance Today untuk mengetahui kehadiran dan keterlambatan hari ini.",
-            "Klik Cek Nomor Rekening untuk melihat rekening kosong, duplikat, atau rekening BRI yang bukan 16 digit.",
+            "Klik Cek Nomor Rekening untuk melihat rekening kosong, duplikat, atau rekening BRI yang bukan 15 digit.",
             "Periksa Payroll Net dan daftar aktivitas terbaru.",
             "Gunakan Akses cepat untuk membuka menu yang dibutuhkan.",
         ],
