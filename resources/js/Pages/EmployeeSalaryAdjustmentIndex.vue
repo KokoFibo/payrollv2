@@ -5,14 +5,22 @@ import AdminLayout from "@/Layouts/AdminLayout.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 import FormField from "@/Components/Admin/FormField.vue";
 import EmptyState from "@/Components/Admin/EmptyState.vue";
+import PeriodicSalaryAdjustmentPanel from "@/Components/Admin/PeriodicSalaryAdjustmentPanel.vue";
 
 const props = defineProps({
     histories: { type: Object, required: true },
     batches: { type: Array, required: true },
     filters: { type: Object, required: true },
     sources: { type: Array, required: true },
+    initialTab: { type: String, default: "history" },
+    periodicAdjustments: { type: Object, required: true },
+    periodicFilters: { type: Object, required: true },
+    periodicOptions: { type: Object, required: true },
+    periodicMeta: { type: Object, required: true },
+    canAdjustMinimumSalary: { type: Boolean, default: false },
 });
 
+const activeTab = ref(props.initialTab);
 const dialogVisible = ref(false);
 const fileInputKey = ref(0);
 const search = ref(props.filters.search);
@@ -57,6 +65,7 @@ function submitUpload() {
 
 function applyFilters() {
     router.get(route("admin.employees.salary-adjustments.index"), {
+        tab: "history",
         search: search.value,
         source: sourceFilter.value,
         period: periodFilter.value,
@@ -69,6 +78,7 @@ function applyFilters() {
 
 function goToPage(page) {
     router.get(route("admin.employees.salary-adjustments.index"), {
+        tab: "history",
         search: search.value,
         source: sourceFilter.value,
         period: periodFilter.value,
@@ -105,7 +115,35 @@ function hasThr(history) {
 }
 
 function sourceSeverity(source) {
-    return source === "bulk_import" ? "info" : "secondary";
+    return {
+        bulk_import: "info",
+        employee_edit: "secondary",
+        periodic_adjustment: "success",
+    }[source] || "secondary";
+}
+
+function switchTab(tab) {
+    activeTab.value = tab;
+
+    router.get(route("admin.employees.salary-adjustments.index"), {
+        tab,
+        ...(tab === "periodic" ? {
+            periodic_tenure: props.periodicFilters.tenure,
+            periodic_search: props.periodicFilters.search,
+            periodic_company: props.periodicFilters.company_id,
+            periodic_directorate: props.periodicFilters.directorate_id,
+            periodic_department: props.periodicFilters.department_id,
+            periodic_jabatan: props.periodicFilters.jabatan_id,
+        } : {
+            search: search.value,
+            source: sourceFilter.value,
+            period: periodFilter.value,
+        }),
+    }, {
+        preserveState: true,
+        preserveScroll: true,
+        replace: true,
+    });
 }
 </script>
 
@@ -116,17 +154,46 @@ function sourceSeverity(source) {
         <div class="space-y-6">
             <PageHeader
                 title="Penyesuaian Gaji"
-                description="Perbarui gaji, lembur, dan bonus dari template Excel serta pantau seluruh perubahan."
+                description="Kelola penyesuaian dari Excel dan rekomendasi gaji berkala dalam satu tempat."
                 eyebrow="Employee compensation"
             >
                 <template #actions>
                     <Link :href="route('admin.employees.index')">
                         <Button label="Kembali ke Employees" icon="pi pi-arrow-left" severity="secondary" outlined />
                     </Link>
-                    <Button label="Upload Excel" icon="pi pi-file-excel" @click="openUpload" />
+                    <Button
+                        v-if="activeTab === 'history'"
+                        label="Upload Excel"
+                        icon="pi pi-file-excel"
+                        @click="openUpload"
+                    />
                 </template>
             </PageHeader>
 
+            <div class="inline-flex rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
+                <button
+                    type="button"
+                    class="rounded-lg px-4 py-2 text-sm font-semibold transition"
+                    :class="activeTab === 'history'
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                        : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'"
+                    @click="switchTab('history')"
+                >
+                    Upload & Riwayat
+                </button>
+                <button
+                    type="button"
+                    class="rounded-lg px-4 py-2 text-sm font-semibold transition"
+                    :class="activeTab === 'periodic'
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                        : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'"
+                    @click="switchTab('periodic')"
+                >
+                    Rekomendasi Gaji
+                </button>
+            </div>
+
+            <template v-if="activeTab === 'history'">
             <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
                 <template #title>
                     <div class="px-1">
@@ -245,6 +312,16 @@ function sourceSeverity(source) {
                     </DataTable>
                 </template>
             </Card>
+            </template>
+
+            <PeriodicSalaryAdjustmentPanel
+                v-else
+                :adjustments="periodicAdjustments"
+                :filters="periodicFilters"
+                :options="periodicOptions"
+                :meta="periodicMeta"
+                :can-adjust-minimum-salary="canAdjustMinimumSalary"
+            />
         </div>
 
         <Dialog v-model:visible="dialogVisible" modal header="Upload Penyesuaian Gaji" class="w-full max-w-xl">

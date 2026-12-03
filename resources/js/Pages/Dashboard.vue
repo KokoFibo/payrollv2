@@ -10,6 +10,7 @@ const props = defineProps({
     recentPayrollPeriods: { type: Array, required: true },
     today: { type: String, required: true },
     dashboardMonth: { type: Object, required: true },
+    turnoverPeriod: { type: Object, required: true },
     educationStats: { type: Object, required: true },
     turnoverByCompany: { type: Object, required: true },
     halfDayAttendance: { type: Object, required: true },
@@ -18,10 +19,15 @@ const props = defineProps({
 const page = usePage();
 const permissions = computed(() => page.props.auth?.can ?? {});
 const initialMonth = props.dashboardMonth.value.split("-").map(Number);
-const selectedYear = ref(initialMonth[0]);
-const selectedMonthNumber = ref(initialMonth[1]);
+const selectedTurnoverMode = ref(props.turnoverPeriod.mode);
+const selectedYear = ref(props.turnoverPeriod.year);
+const selectedMonthNumber = ref(props.turnoverPeriod.month ?? initialMonth[1]);
 const turnoverLoading = ref(false);
 const currentYear = new Date().getFullYear();
+const turnoverPeriodOptions = [
+    { label: "Tahunan", value: "yearly" },
+    { label: "Bulanan", value: "monthly" },
+];
 const monthOptions = [
     "Januari",
     "Februari",
@@ -99,15 +105,20 @@ const quickLinks = computed(() => {
 
 function refreshTurnover() {
     turnoverLoading.value = true;
-    const month = `${selectedYear.value}-${String(selectedMonthNumber.value).padStart(2, "0")}`;
+    const data = {
+        turnover_period: selectedTurnoverMode.value,
+        year: selectedYear.value,
+    };
 
-    router.reload({
-        data: {
-            month,
-        },
-        only: ["turnoverByCompany", "dashboardMonth"],
+    if (selectedTurnoverMode.value === "monthly") {
+        data.month = `${selectedYear.value}-${String(selectedMonthNumber.value).padStart(2, "0")}`;
+    }
+
+    router.get(route("admin.dashboard"), data, {
+        only: ["turnoverByCompany", "turnoverPeriod"],
         preserveState: true,
         preserveScroll: true,
+        replace: true,
         onFinish: () => {
             turnoverLoading.value = false;
         },
@@ -218,21 +229,31 @@ function formatDate(value) {
 
                 <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900 xl:col-span-2">
                     <template #title>
-                        <div class="flex flex-col gap-3 px-1 lg:flex-row lg:items-center lg:justify-between">
+                        <div class="flex flex-col gap-3 px-1">
                             <div>
                                 <h2 class="text-base font-bold text-slate-950 dark:text-white">Turnover per company</h2>
                                 <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">
-                                    Turnover memakai karyawan Resigned dan Blacklist.
+                                    Turnover memakai karyawan Resigned dan Blacklist untuk periode tahunan atau bulanan.
                                 </p>
                             </div>
-                            <div class="flex flex-wrap items-center gap-2">
+                            <div class="flex flex-wrap items-center gap-2 xl:flex-nowrap">
                                 <Select
+                                    v-model="selectedTurnoverMode"
+                                    :options="turnoverPeriodOptions"
+                                    option-label="label"
+                                    option-value="value"
+                                    aria-label="Jenis periode turnover"
+                                    class="w-28 shrink-0"
+                                    @change="refreshTurnover"
+                                />
+                                <Select
+                                    v-if="selectedTurnoverMode === 'monthly'"
                                     v-model="selectedMonthNumber"
                                     :options="monthOptions"
                                     option-label="label"
                                     option-value="value"
                                     aria-label="Bulan turnover"
-                                    class="w-36"
+                                    class="w-32 shrink-0"
                                     @change="refreshTurnover"
                                 />
                                 <Select
@@ -241,11 +262,14 @@ function formatDate(value) {
                                     option-label="label"
                                     option-value="value"
                                     aria-label="Tahun turnover"
-                                    class="w-28"
+                                    class="w-24 shrink-0"
                                     @change="refreshTurnover"
                                 />
-                                <Tag severity="secondary">
+                                <Tag severity="secondary" class="shrink-0 whitespace-nowrap">
                                     Rate total {{ turnoverByCompany.totals.turnover_rate }}%
+                                </Tag>
+                                <Tag severity="contrast" class="hidden whitespace-nowrap md:inline-flex">
+                                    {{ turnoverPeriod.label }}
                                 </Tag>
                             </div>
                         </div>
@@ -257,10 +281,10 @@ function formatDate(value) {
                                 <EmptyState title="Belum ada data turnover" description="Belum ada karyawan pada periode ini." icon="pi pi-building" />
                             </template>
                             <Column field="company_name" header="Company" style="min-width: 180px" />
-                            <Column field="opening" header="Awal" style="min-width: 75px" />
-                            <Column field="joined" header="Masuk" style="min-width: 75px" />
-                            <Column field="left" header="Keluar" style="min-width: 75px" />
-                            <Column field="closing" header="Akhir" style="min-width: 75px" />
+                            <Column field="opening" :header="selectedTurnoverMode === 'yearly' ? 'Awal Tahun' : 'Awal Bulan'" style="min-width: 95px" />
+                            <Column field="joined" :header="selectedTurnoverMode === 'yearly' ? 'Masuk Tahun' : 'Masuk Bulan'" style="min-width: 100px" />
+                            <Column field="left" :header="selectedTurnoverMode === 'yearly' ? 'Keluar Tahun' : 'Keluar Bulan'" style="min-width: 100px" />
+                            <Column field="closing" :header="selectedTurnoverMode === 'yearly' ? 'Akhir Tahun' : 'Akhir Bulan'" style="min-width: 95px" />
                             <Column header="Turnover" style="min-width: 90px">
                                 <template #body="{ data }">
                                     <span class="font-semibold" :class="data.turnover_rate > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500'">

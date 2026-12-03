@@ -13,7 +13,7 @@ const props = defineProps({
 
 const page = usePage();
 const canMutate = computed(() => (
-    Number(page.props.auth?.user?.role) === 8
+    Number(page.props.auth?.user?.role) >= 7
     || !page.props.auth?.can?.mutationLocked
 ));
 

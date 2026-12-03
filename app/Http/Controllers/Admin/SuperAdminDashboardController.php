@@ -56,10 +56,10 @@ class SuperAdminDashboardController extends Controller
 
         return back()->with('toast', [
             'type' => 'success',
-            'title' => $validated['locked'] ? 'Semua perubahan dikunci' : 'Semua perubahan dibuka',
+            'title' => $validated['locked'] ? 'Perubahan role lain dikunci' : 'Perubahan role lain dibuka',
             'message' => $validated['locked']
-                ? 'Hanya Developer yang dapat menambah, mengedit, atau menghapus data.'
-                : 'Role lain kembali dapat melakukan perubahan sesuai izinnya.',
+                ? 'Status penguncian perubahan berhasil diperbarui.'
+                : 'Status pembukaan perubahan berhasil diperbarui.',
         ]);
     }
 

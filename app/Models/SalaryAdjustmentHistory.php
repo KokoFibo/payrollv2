@@ -34,6 +34,7 @@ class SalaryAdjustmentHistory extends Model
     public const SOURCES = [
         'bulk_import' => 'Penyesuaian Gaji',
         'employee_edit' => 'Edit Employee',
+        'periodic_adjustment' => 'Rekomendasi Gaji',
     ];
 
     protected function casts(): array

@@ -124,6 +124,28 @@ test('renders the employee table for an admin', function () {
             ->where('filters.status', 'active'));
 });
 
+test('employee list filters by payroll method', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    Karyawan::factory()->create([
+        'nama' => 'Monthly Employee',
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'metode_penggajian' => PayrollMethod::Monthly->value,
+    ]);
+    Karyawan::factory()->create([
+        'nama' => 'Hourly Employee',
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+
+    $this->actingAs($admin)
+        ->get('/admin/employees?status=active&payrollMethod=hourly')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('filters.payrollMethod', PayrollMethod::Hourly->value)
+            ->has('karyawans.data', 1)
+            ->where('karyawans.data.0.nama', 'Hourly Employee'));
+});
+
 test('employee list flags incomplete records and exposes their nip', function () {
     $admin = User::factory()->create(['role' => 6]);
     $employee = Karyawan::factory()->create([

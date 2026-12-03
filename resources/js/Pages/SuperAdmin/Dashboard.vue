@@ -56,9 +56,13 @@ function download(type) {
     }, 1200);
 }
 
-function saveLock() {
+function updateLock(locked) {
+    lockForm.locked = locked;
     lockForm.put(route("admin.super-admin-dashboard.mutation-lock.update"), {
         preserveScroll: true,
+        onError: () => {
+            lockForm.locked = props.mutationLocked;
+        },
     });
 }
 
@@ -100,14 +104,19 @@ function saveLock() {
                             <div>
                                 <h2 class="text-lg font-bold text-slate-950 dark:text-white">Global mutation lock</h2>
                                 <p class="mt-1 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">
-                                    Saat aktif, seluruh role selain Developer tidak dapat menambah, mengedit, atau menghapus data apa pun.
+                                    Saat aktif, role selain Super Admin dan Developer tidak dapat menambah, mengedit, atau menghapus data.
                                 </p>
                             </div>
                         </div>
                         <div class="flex flex-wrap items-center gap-3">
-                            <ToggleSwitch v-model="lockForm.locked" />
-                            <Tag :severity="lockForm.locked ? 'danger' : 'success'">{{ lockForm.locked ? "LOCKED" : "UNLOCKED" }}</Tag>
-                            <Button label="Simpan lock" icon="pi pi-shield" severity="danger" :loading="lockForm.processing" @click="saveLock" />
+                            <ToggleSwitch
+                                :model-value="lockForm.locked"
+                                :disabled="lockForm.processing"
+                                @update:model-value="updateLock"
+                            />
+                            <Tag :severity="lockForm.locked ? 'danger' : 'success'">
+                                {{ lockForm.processing ? "MENYIMPAN" : (lockForm.locked ? "LOCKED" : "UNLOCKED") }}
+                            </Tag>
                         </div>
                     </div>
                 </template>

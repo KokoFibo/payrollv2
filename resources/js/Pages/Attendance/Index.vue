@@ -253,6 +253,7 @@ async function runAiSearch(page = 1, perPage = 25, reuseQuery = false) {
                 query_token: reuseQuery ? aiToken.value : null,
                 page,
                 per_page: perPage,
+                attendance_date: filters.date,
             }),
         });
         const payload = await response.json();
@@ -1059,6 +1060,10 @@ function scheduleLabel(record) {
     return record.schedule_label || "-";
 }
 
+function isAiTrue(value) {
+    return value === true || value === 1 || value === "1" || value === "Ya";
+}
+
 function statusSeverity(status) {
     return {
         missing: "danger",
@@ -1308,15 +1313,121 @@ function statusSeverity(status) {
                                 icon="pi pi-search"
                             />
                         </template>
+                        <Column field="employee_nip" header="NIP" frozen sortable style="min-width: 150px">
+                            <template #body="{ data }">
+                                <span class="font-mono font-semibold text-slate-900 dark:text-white">{{ data.employee_nip }}</span>
+                            </template>
+                        </Column>
+                        <Column field="employee_name" header="Karyawan" frozen sortable style="min-width: 220px">
+                            <template #body="{ data }">
+                                <p class="font-semibold text-slate-900 dark:text-white">{{ data.employee_name }}</p>
+                                <p class="text-xs text-slate-400">{{ data.department_name || "-" }} · {{ data.jabatan_name || "-" }}</p>
+                            </template>
+                        </Column>
+                        <Column field="status" header="Status" sortable style="min-width: 190px">
+                            <template #body="{ data }">
+                                <div class="flex flex-wrap gap-1">
+                                    <Tag :severity="statusSeverity(data.status)">{{ data.status_label }}</Tag>
+                                    <Tag v-if="isAiTrue(data.requires_review)" severity="danger">Perlu review</Tag>
+                                    <Tag v-if="data.review_resolved_at && !isAiTrue(data.requires_review)" severity="success">Done review</Tag>
+                                </div>
+                            </template>
+                        </Column>
+                        <Column field="schedule_profile" header="Jadwal" sortable style="min-width: 180px">
+                            <template #body="{ data }">
+                                <span class="inline-flex rounded-md px-2 py-0.5 text-xs font-semibold" :class="data.shift === 'night' ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300' : data.shift === 'day' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'">
+                                    {{ data.shift_label || "-" }}
+                                </span>
+                                <p class="mt-1 text-xs font-medium text-slate-600 dark:text-slate-300">{{ data.schedule_label || "-" }}</p>
+                                <p v-if="data.expected_check_in || data.expected_check_out" class="mt-1 text-xs text-slate-500">
+                                    {{ data.expected_check_in || "-" }} → {{ data.expected_check_out || "-" }}
+                                </p>
+                                <Tag v-if="isAiTrue(data.is_holiday_pay)" severity="danger" class="mt-2 !px-2 !py-0.5 !text-[10px]">
+                                    Libur x2{{ data.calendar_override_name ? `: ${data.calendar_override_name}` : "" }}
+                                </Tag>
+                            </template>
+                        </Column>
                         <Column
-                            v-for="column in aiResult.columns"
-                            :key="column.key"
-                            :field="column.key"
-                            :header="column.label"
-                            style="min-width: 145px"
+                            v-for="punch in punchColumns"
+                            :key="`ai-${punch.field}`"
+                            :field="punch.field"
+                            :header="punch.label"
+                            sortable
+                            style="min-width: 170px"
                         >
                             <template #body="{ data }">
-                                {{ data[column.key] ?? "-" }}
+                                <span class="font-mono text-xs font-semibold text-slate-700 dark:text-slate-200">
+                                    {{ data[punch.field] || "—" }}
+                                    <span v-if="data[punch.field] && data[`${punch.field}_day_offset`]" class="ml-1 text-[9px] font-medium text-slate-400">
+                                        +{{ data[`${punch.field}_day_offset`] }}d
+                                    </span>
+                                </span>
+                            </template>
+                        </Column>
+                        <Column field="has_missing_punch" header="Punch" sortable style="min-width: 220px">
+                            <template #body="{ data }">
+                                <div class="flex flex-wrap items-center gap-1">
+                                    <Tag severity="secondary">{{ data.raw_punch_count || 0 }} raw</Tag>
+                                    <Tag v-if="data.effective_punch_count" severity="info">{{ data.effective_punch_count }} efektif</Tag>
+                                    <Tag v-if="isAiTrue(data.has_duplicate_punch)" severity="secondary">{{ data.duplicate_punch_count }} ganda</Tag>
+                                    <Tag v-if="isAiTrue(data.has_missing_punch)" severity="danger">Missed</Tag>
+                                    <Tag v-if="data.ignored_punch_count" severity="secondary">{{ data.ignored_punch_count }} diabaikan</Tag>
+                                </div>
+                            </template>
+                        </Column>
+                        <Column field="monthly_review_count" header="Review bulan ini" sortable style="min-width: 160px">
+                            <template #body="{ data }">
+                                <p class="font-semibold text-slate-800 dark:text-slate-100">{{ data.monthly_review_count || 0 }} kali</p>
+                                <Tag v-if="data.monthly_review_count > 3" severity="danger">
+                                    Denda {{ data.monthly_review_count - 3 }} jam
+                                </Tag>
+                                <p v-else class="text-xs text-slate-400">Belum melewati batas 3 review</p>
+                            </template>
+                        </Column>
+                        <Column field="late_minutes" header="Selisih" sortable style="min-width: 170px">
+                            <template #body="{ data }">
+                                <div class="space-y-1">
+                                    <Tag v-if="data.late_minutes" severity="warn">
+                                        Terlambat {{ data.late_minutes }}m
+                                        <template v-if="data.late_penalty_hours"> · potong {{ data.late_penalty_hours }} jam</template>
+                                    </Tag>
+                                    <Tag v-if="data.early_leave_minutes" severity="danger">
+                                        Pulang awal {{ data.early_leave_minutes }}m
+                                    </Tag>
+                                    <span v-if="!data.late_minutes && !data.early_leave_minutes" class="text-xs text-slate-400">Dalam jadwal</span>
+                                </div>
+                            </template>
+                        </Column>
+                        <Column field="worked_hours" header="Jam kerja" sortable style="min-width: 100px">
+                            <template #body="{ data }">{{ data.worked_hours }} jam</template>
+                        </Column>
+                        <Column field="overtime_hours" header="Lembur" sortable style="min-width: 100px">
+                            <template #body="{ data }">{{ data.overtime_hours }} jam</template>
+                        </Column>
+                        <Column field="night_shift_allowance" header="Shift Malam" sortable style="min-width: 115px">
+                            <template #body="{ data }">
+                                <span v-if="data.night_shift_allowance" class="font-semibold text-indigo-700 dark:text-indigo-300">
+                                    +{{ data.night_shift_allowance }} jam
+                                </span>
+                                <span v-else class="text-xs text-slate-400">—</span>
+                            </template>
+                        </Column>
+                        <Column field="holiday_worked_hours" header="Kerja Libur x2" sortable style="min-width: 125px">
+                            <template #body="{ data }">{{ data.holiday_worked_hours }} jam</template>
+                        </Column>
+                        <Column field="holiday_overtime_hours" header="Lembur Libur x2" sortable style="min-width: 135px">
+                            <template #body="{ data }">{{ data.holiday_overtime_hours }} jam</template>
+                        </Column>
+                        <Column field="notes" header="Catatan" style="min-width: 220px">
+                            <template #body="{ data }">
+                                <p class="line-clamp-2 whitespace-normal break-words text-xs leading-4 text-slate-600 dark:text-slate-300">
+                                    {{ data.comparison_notes || data.notes || "-" }}
+                                </p>
+                            </template>
+                        </Column>
+                        <Column header="Aksi" frozen align-frozen="right" style="min-width: 110px">
+                            <template #body>
+                                <span class="block text-center text-xs text-slate-400">Read only</span>
                             </template>
                         </Column>
                     </DataTable>

@@ -15,9 +15,15 @@ class GeminiQueryPlanner
     ) {}
 
     /**
+     * @param  array<string, mixed>  $context
      * @return array<string, mixed>
      */
-    public function plan(string $scope, string $prompt, User $user): array
+    public function plan(
+        string $scope,
+        string $prompt,
+        User $user,
+        array $context = [],
+    ): array
     {
         $apiKey = trim((string) config('services.gemini.api_key', ''));
         $model = trim((string) config('services.gemini.model', ''));
@@ -30,8 +36,15 @@ class GeminiQueryPlanner
 
         $fields = $this->schema->aiFields($scope, $user);
         $scopeDescription = $scope === AiSearchSchema::Employee
-            ? 'Data karyawan dan relasi master. Gunakan tabel payroll hanya melalui field count yang tersedia. Default hanya karyawan berstatus aktif (PKWT/PKWTT) kecuali user secara eksplisit meminta status lain.'
-            : 'Data attendance dan relasi karyawan, import, kalender, serta user pencatat/reviewer. Default hanya attendance milik karyawan aktif (PKWT/PKWTT) kecuali user secara eksplisit meminta status karyawan lain.';
+            ? 'Scope ini HANYA untuk pertanyaan tentang profil, status, organisasi, pendidikan, dan kompensasi karyawan. Jangan menampilkan daftar record attendance. Gunakan field count attendance hanya jika pengguna meminta jumlah. Default hanya karyawan berstatus aktif (PKWT/PKWTT) kecuali user secara eksplisit meminta status lain.'
+            : 'Scope ini HANYA untuk pertanyaan tentang record attendance, punch, jam kerja, lembur, keterlambatan, review, import attendance, dan kalender kerja. Jangan menjawab pertanyaan profil karyawan yang tidak berkaitan dengan attendance. Relasi employee hanya boleh dipakai untuk melengkapi identitas dan organisasi record attendance. Default hanya attendance milik karyawan aktif (PKWT/PKWTT) kecuali user secara eksplisit meminta status karyawan lain.';
+        $contextDescription = $scope === AiSearchSchema::Attendance
+            && filled($context['attendance_date'] ?? null)
+                ? "\nTanggal attendance yang sedang dipilih di halaman: {$context['attendance_date']}."
+                    .' Jika pengguna menyebut hari ini, tanggal ini, atau tidak menyebut tanggal lain,'
+                    .' gunakan tanggal tersebut sebagai filter attendance_date. Jika prompt menyebut tanggal lain,'
+                    .' gunakan tanggal yang disebut pengguna.'
+                : '';
         $instruction = <<<'PROMPT'
 Kamu adalah query planner untuk aplikasi payroll. Kamu tidak memiliki akses database dan tidak boleh mengarang field.
 Hasilkan HANYA JSON object dengan bentuk:
@@ -41,6 +54,8 @@ Hasilkan HANYA JSON object dengan bentuk:
   "sorts": [{"field": "field_key", "direction": "asc"}]
 }
 Operator yang diizinkan: =, !=, >, >=, <, <=, like, in, between, is_null, not_null.
+Untuk operator "in", value wajib berupa array JSON dengan minimal satu nilai.
+Untuk operator "between", value wajib berupa array JSON berisi tepat dua nilai.
 Pilih maksimal 12 select fields. Kosongkan filters atau sorts jika tidak diperlukan.
 Gunakan nama field_key persis dari daftar. Jangan menulis SQL, nama tabel, join, atau field lain.
 PROMPT;
@@ -49,6 +64,7 @@ PROMPT;
                 'parts' => [[
                     'text' => $instruction
                         ."\nScope: {$scope}\nDeskripsi: {$scopeDescription}"
+                        .$contextDescription
                         ."\nField tersedia:\n".json_encode($fields, JSON_THROW_ON_ERROR)
                         ."\nPermintaan user:\n{$prompt}",
                 ]],

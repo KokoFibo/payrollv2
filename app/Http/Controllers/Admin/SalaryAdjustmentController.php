@@ -7,6 +7,7 @@ use App\Http\Requests\ImportSalaryAdjustmentRequest;
 use App\Models\SalaryAdjustmentBatch;
 use App\Models\SalaryAdjustmentHistory;
 use App\Support\Payroll\PayrollService;
+use App\Support\Payroll\PeriodicSalaryAdjustmentService;
 use App\Support\Payroll\SalaryAdjustmentImportService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,7 +17,10 @@ use Inertia\Response;
 
 class SalaryAdjustmentController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(
+        Request $request,
+        PeriodicSalaryAdjustmentService $periodicService,
+    ): Response
     {
         Gate::authorize('manage-salary-adjustments');
 
@@ -88,11 +92,18 @@ class SalaryAdjustmentController extends Controller
                 'created_by' => $batch->creator?->name,
                 'applied_at' => $batch->applied_at?->toIso8601String(),
             ]);
+        $periodicFilters = $periodicService->filtersFromRequest($request);
 
         return Inertia::render('EmployeeSalaryAdjustmentIndex', [
             'histories' => $histories,
             'batches' => $batches,
             'filters' => $filters,
+            'initialTab' => $request->query('tab') === 'periodic' ? 'periodic' : 'history',
+            'periodicAdjustments' => $periodicService->paginate($periodicFilters),
+            'periodicFilters' => $periodicFilters,
+            'periodicOptions' => $periodicService->options(),
+            'periodicMeta' => $periodicService->meta($periodicFilters),
+            'canAdjustMinimumSalary' => $request->user()->can('manage-periodic-minimum-salary'),
             'sources' => collect(SalaryAdjustmentHistory::SOURCES)
                 ->map(fn (string $label, string $value): array => compact('value', 'label'))
                 ->values()

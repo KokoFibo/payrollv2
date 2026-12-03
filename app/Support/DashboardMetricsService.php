@@ -61,10 +61,11 @@ class DashboardMetricsService
      *     totals: array{opening: int, joined: int, left: int, closing: int, turnover_rate: float}
      * }
      */
-    public function turnoverByCompany(CarbonImmutable $month): array
+    public function turnoverByCompany(
+        CarbonImmutable $start,
+        CarbonImmutable $end,
+    ): array
     {
-        $start = $month->startOfMonth();
-        $end = $month->endOfMonth();
         $startDate = $start->toDateString();
         $endDate = $end->toDateString();
         $rows = Karyawan::query()

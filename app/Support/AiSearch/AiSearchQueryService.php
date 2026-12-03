@@ -83,14 +83,18 @@ class AiSearchQueryService
     public function normalizePlan(string $scope, array $rawPlan, User $user): array
     {
         $fields = $this->schema->fields($scope, $user);
-        $select = is_array($rawPlan['select'] ?? null) ? $rawPlan['select'] : [];
-        $select = array_values(array_unique(array_filter(
-            $select,
-            fn (mixed $key): bool => is_string($key) && isset($fields[$key]),
-        )));
-        $select = $select === []
-            ? $this->schema->defaultSelect($scope)
-            : array_slice($select, 0, 12);
+        if ($scope === AiSearchSchema::Attendance) {
+            $select = $this->schema->attendanceTableSelect();
+        } else {
+            $select = is_array($rawPlan['select'] ?? null) ? $rawPlan['select'] : [];
+            $select = array_values(array_unique(array_filter(
+                $select,
+                fn (mixed $key): bool => is_string($key) && isset($fields[$key]),
+            )));
+            $select = $select === []
+                ? $this->schema->defaultSelect($scope)
+                : array_slice($select, 0, 12);
+        }
         $filters = [];
 
         foreach (array_slice(is_array($rawPlan['filters'] ?? null) ? $rawPlan['filters'] : [], 0, 10) as $filter) {
@@ -106,10 +110,20 @@ class AiSearchQueryService
             }
 
             $this->assertSalaryRule($fields[$field], $field, $operator, $user);
+            $value = $this->filterValue(
+                $fields[$field],
+                $operator,
+                $filter['value'] ?? null,
+            );
+
+            if ($operator === 'in' && $value === []) {
+                continue;
+            }
+
             $filters[] = [
                 'field' => $field,
                 'operator' => $operator,
-                'value' => $this->filterValue($fields[$field], $operator, $filter['value'] ?? null),
+                'value' => $value,
             ];
         }
 
@@ -193,11 +207,7 @@ class AiSearchQueryService
         }
 
         if ($operator === 'in') {
-            $value = is_array($value) ? array_slice(array_values($value), 0, 50) : [];
-
-            if ($value === []) {
-                throw ValidationException::withMessages(['prompt' => 'Filter IN AI tidak memiliki nilai.']);
-            }
+            $value = $this->inValues($value);
         }
 
         if ($operator === 'between') {
@@ -208,6 +218,16 @@ class AiSearchQueryService
             }
         }
 
+        if ($field['type'] === 'attendance_status'
+            && in_array($operator, ['=', '!=', 'in'], true)) {
+            $value = $this->attendanceStatusValues($value, $operator);
+        }
+
+        if ($field['type'] === 'attendance_shift'
+            && in_array($operator, ['=', '!=', 'like', 'in'], true)) {
+            $value = $this->attendanceShiftValues($value, $operator);
+        }
+
         if (in_array($operator, ['=', '!=', '>', '>=', '<', '<='], true)
             && in_array($field['type'], ['integer', 'decimal', 'currency'], true)) {
             $value = is_numeric($value) ? $value + 0 : throw ValidationException::withMessages([
@@ -216,6 +236,114 @@ class AiSearchQueryService
         }
 
         return $value;
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function inValues(mixed $value): array
+    {
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+
+            if (is_array($decoded)) {
+                $value = $decoded;
+            } else {
+                $value = preg_split('/\s*[,;|]\s*/u', trim($value)) ?: [];
+            }
+        } elseif (! is_array($value)) {
+            $value = $value === null ? [] : [$value];
+        }
+
+        $values = collect($value)
+            ->flatten()
+            ->map(fn (mixed $item): mixed => is_string($item) ? trim($item) : $item)
+            ->filter(fn (mixed $item): bool => $item !== null && $item !== '')
+            ->take(50)
+            ->values()
+            ->all();
+
+        return $values;
+    }
+
+    private function attendanceStatusValues(mixed $value, string $operator): mixed
+    {
+        $aliases = [
+            'hadir' => 'present',
+            'present' => 'present',
+            'masuk' => 'present',
+            'terlambat' => 'late',
+            'late' => 'late',
+            'cuti' => 'leave',
+            'leave' => 'leave',
+            'sakit' => 'sick',
+            'sick' => 'sick',
+            'izin' => 'permission',
+            'permission' => 'permission',
+            'tidak hadir' => 'absent',
+            'absen' => 'absent',
+            'alpha' => 'absent',
+            'absent' => 'absent',
+            'remote' => 'remote',
+            'wfh' => 'remote',
+        ];
+        $values = $operator === 'in' ? $value : [$value];
+        $normalized = [];
+
+        foreach ($values as $item) {
+            $key = mb_strtolower(trim((string) $item));
+            $status = $aliases[$key] ?? null;
+
+            if ($status === null) {
+                throw ValidationException::withMessages([
+                    'prompt' => "Status attendance '{$item}' tidak dikenali.",
+                ]);
+            }
+
+            $normalized[] = $status;
+        }
+
+        return $operator === 'in' ? array_values(array_unique($normalized)) : $normalized[0];
+    }
+
+    private function attendanceShiftValues(mixed $value, string $operator): mixed
+    {
+        $aliases = [
+            'pagi' => 'day',
+            'morning' => 'day',
+            'day' => 'day',
+            'day shift' => 'day',
+            'shift pagi' => 'day',
+            'shift 1' => 'day',
+            '1' => 'day',
+            'malam' => 'night',
+            'night' => 'night',
+            'night shift' => 'night',
+            'shift malam' => 'night',
+            'shift 2' => 'night',
+            '2' => 'night',
+        ];
+        $values = $operator === 'in' ? $value : [$value];
+        $normalized = [];
+
+        foreach ($values as $item) {
+            $key = mb_strtolower(trim(str_replace('%', '', (string) $item)));
+            $shift = $aliases[$key] ?? null;
+
+            if ($shift === null) {
+                throw ValidationException::withMessages([
+                    'prompt' => "Shift attendance '{$item}' tidak dikenali.",
+                ]);
+            }
+
+            $normalized[] = $shift;
+        }
+
+        if ($operator === 'in') {
+            return array_values(array_unique($normalized));
+        }
+
+        return $operator === 'like' ? '%'.$normalized[0].'%' : $normalized[0];
     }
 
     /**
@@ -376,6 +504,17 @@ class AiSearchQueryService
             'date' => Carbon::parse($value)->format('Y-m-d'),
             'datetime' => Carbon::parse($value)->format('Y-m-d H:i:s'),
             'attendance_status' => AttendanceRecord::STATUSES[(string) $value] ?? (string) $value,
+            'attendance_shift' => match ((string) $value) {
+                'day' => 'Shift pagi',
+                'night' => 'Shift malam',
+                default => (string) $value,
+            },
+            'attendance_schedule' => match ((string) $value) {
+                'general' => 'Produksi / Umum',
+                'security' => 'Security',
+                'qc_aging' => 'QC Aging',
+                default => (string) $value,
+            },
             'karyawan_status' => $this->employeeStatusLabel((string) $value),
             default => (string) $value,
         };
