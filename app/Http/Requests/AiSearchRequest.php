@@ -21,6 +21,7 @@ class AiSearchRequest extends FormRequest
             'query_token' => ['nullable', 'string', 'max:64'],
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'in:15,25,50,100'],
+            'attendance_date' => ['nullable', 'date_format:Y-m-d'],
         ];
     }
 }

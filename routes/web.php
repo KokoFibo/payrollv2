@@ -20,6 +20,7 @@ use App\Http\Controllers\Admin\PayrollAdjustmentController;
 use App\Http\Controllers\Admin\PayrollAdjustmentImportController;
 use App\Http\Controllers\Admin\PayrollController;
 use App\Http\Controllers\Admin\PayrollVariableController;
+use App\Http\Controllers\Admin\PeriodicSalaryAdjustmentController;
 use App\Http\Controllers\Admin\RegularWorkScheduleController;
 use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\SalaryAdjustmentController;
@@ -62,6 +63,18 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
         ->name('employees.salary-adjustments.index');
     Route::post('/employees/salary-adjustments', [SalaryAdjustmentController::class, 'store'])
         ->name('employees.salary-adjustments.store');
+    Route::prefix('employees/salary-adjustments/periodic')
+        ->name('employees.salary-adjustments.periodic.')
+        ->group(function (): void {
+            Route::post('/increment', [PeriodicSalaryAdjustmentController::class, 'increment'])
+                ->name('increment');
+            Route::post('/minimum', [PeriodicSalaryAdjustmentController::class, 'minimum'])
+                ->name('minimum');
+            Route::get('/export', [PeriodicSalaryAdjustmentController::class, 'export'])
+                ->name('export');
+            Route::put('/{karyawan}', [PeriodicSalaryAdjustmentController::class, 'update'])
+                ->name('update');
+        });
     Route::post('/employees/ai-search', [AiSearchController::class, 'searchEmployee'])
         ->name('employees.ai-search.search');
     Route::get('/employees/ai-search/export', [AiSearchController::class, 'exportEmployee'])

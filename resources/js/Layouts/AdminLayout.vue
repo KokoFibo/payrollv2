@@ -47,7 +47,7 @@ const initial = computed(() => (user.value.name || "U").charAt(0).toUpperCase())
 const roleName = computed(() => page.props.auth?.roleName || "Administrator");
 const companyName = computed(() => page.props.app?.companyName || "Payroll Workspace");
 const mutationLocked = computed(() => page.props.auth?.can?.mutationLocked ?? false);
-const isDeveloper = computed(() => Number(page.props.auth?.user?.role) === 8);
+const canBypassMutationLock = computed(() => Number(page.props.auth?.user?.role) >= 7);
 
 const userMenuItems = computed(() => [
     {
@@ -218,12 +218,12 @@ watch(
 
             <main class="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
                 <Message
-                    v-if="mutationLocked && !isDeveloper"
+                    v-if="mutationLocked && !canBypassMutationLock"
                     severity="error"
                     :closable="false"
                     class="mb-5"
                 >
-                    Global mutation lock aktif. Seluruh tambah, edit, dan hapus sedang dinonaktifkan oleh Super Admin.
+                    Global mutation lock aktif. Perubahan data dinonaktifkan untuk role selain Super Admin dan Developer.
                 </Message>
                 <slot />
             </main>

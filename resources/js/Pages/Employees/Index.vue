@@ -22,7 +22,7 @@ const page = usePage();
 const canExport = computed(() => page.props.auth?.can?.exportEmployees ?? false);
 const canExportKhusus = computed(() => page.props.auth?.can?.exportEmployeesKhusus ?? false);
 const canMutate = computed(() => (
-    Number(page.props.auth?.user?.role) === 8
+    Number(page.props.auth?.user?.role) >= 7
     || !page.props.auth?.can?.mutationLocked
 ));
 const canDeleteEmployee = computed(() => (
@@ -49,6 +49,7 @@ const activeFilterCount = computed(() => [
     filters.directorateId,
     filters.departmentId,
     filters.jabatanId,
+    filters.payrollMethod,
 ].filter(Boolean).length);
 
 const previousMonth = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1);
@@ -137,6 +138,7 @@ function queryState() {
         directorateId: filters.directorateId ?? "",
         departmentId: filters.departmentId ?? "",
         jabatanId: filters.jabatanId ?? "",
+        payrollMethod: filters.payrollMethod ?? "",
         perPage: filters.perPage,
         sortField: filters.sortField,
         sortDirection: filters.sortDirection,
@@ -179,6 +181,7 @@ function resetFilters() {
         directorateId: null,
         departmentId: null,
         jabatanId: null,
+        payrollMethod: "",
         perPage: 10,
         sortField: "nip",
         sortDirection: "desc",
@@ -462,6 +465,16 @@ function formatDate(value) {
                                 class="h-11 w-full"
                                 @update:model-value="load(true)"
                             />
+                            <Select
+                                v-model="filters.payrollMethod"
+                                :options="filterOptions.payrollMethods"
+                                option-label="label"
+                                option-value="value"
+                                placeholder="Semua Metode Penggajian"
+                                show-clear
+                                class="h-11 w-full"
+                                @update:model-value="load(true)"
+                            />
                         </div>
                     </SearchFilterToolbar>
 
@@ -673,7 +686,7 @@ function formatDate(value) {
                         <Column header="Lama Bekerja" style="min-width: 120px">
                             <template #body="{ data }">{{ data.lama_bekerja }}</template>
                         </Column>
-                        <Column field="metode_penggajian" header="Metode" sortable style="min-width: 120px">
+                        <Column field="metode_penggajian" header="Metode Penggajian" sortable style="min-width: 150px">
                             <template #body="{ data }">{{ data.metode_penggajian_label || "-" }}</template>
                         </Column>
                         <Column field="gaji_pokok" header="Gaji Pokok" sortable style="min-width: 145px">

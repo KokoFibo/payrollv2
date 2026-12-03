@@ -110,14 +110,14 @@ test('senior admin can delete employee without approval', function () {
     expect($employee->fresh())->toBeNull();
 });
 
-test('global mutation lock blocks all non developers and developer bypasses it', function () {
+test('global mutation lock blocks admins and senior admins while super admin and developer bypass it', function () {
     $admin = User::factory()->create(['role' => 5]);
     $senior = User::factory()->create(['role' => 6]);
     $super = User::factory()->create(['role' => 7]);
     $developer = User::factory()->create(['role' => 8]);
     app(MutationLock::class)->update(true);
 
-    foreach ([$admin, $senior, $super] as $user) {
+    foreach ([$admin, $senior] as $user) {
         $this->actingAs($user)
             ->from(route('admin.employees.index'))
             ->post(route('admin.employees.store'), [])
@@ -125,15 +125,19 @@ test('global mutation lock blocks all non developers and developer bypasses it',
             ->assertSessionHasErrors('mutation_lock');
     }
 
-    $this->actingAs($developer)
-        ->post(route('admin.payroll-variables.store'), [
-            'type' => 'deduction',
-            'name' => 'Developer Variable',
-        ])
-        ->assertRedirect()
-        ->assertSessionHasNoErrors();
+    foreach ([$super, $developer] as $user) {
+        $name = 'Bypass Variable '.$user->role;
 
-    expect(PayrollVariable::query()->where('name', 'Developer Variable')->exists())->toBeTrue();
+        $this->actingAs($user)
+            ->post(route('admin.payroll-variables.store'), [
+                'type' => 'deduction',
+                'name' => $name,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        expect(PayrollVariable::query()->where('name', $name)->exists())->toBeTrue();
+    }
 
     $this->actingAs($super)
         ->put(route('admin.super-admin-dashboard.mutation-lock.update'), ['locked' => false])

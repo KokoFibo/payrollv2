@@ -24,6 +24,7 @@ class DashboardController extends Controller
     ): Response {
         $canManagePayroll = $request->user()->can('manage-payroll');
         $month = $this->selectedMonth($request);
+        $turnoverPeriod = $this->selectedTurnoverPeriod($request, $month);
 
         $stats = [
             'employees' => 0,
@@ -61,7 +62,10 @@ class DashboardController extends Controller
         ];
         if ($canManagePayroll) {
             $education = $metrics->educationDistribution();
-            $turnover = $metrics->turnoverByCompany($month);
+            $turnover = $metrics->turnoverByCompany(
+                $turnoverPeriod['start'],
+                $turnoverPeriod['end'],
+            );
             $halfDayAttendance = $metrics->halfDayAttendance($month);
             $stats = [
                 'employees' => Karyawan::query()->count(),
@@ -111,6 +115,12 @@ class DashboardController extends Controller
                 'value' => $month->format('Y-m'),
                 'label' => $month->locale('id')->translatedFormat('F Y'),
             ],
+            'turnoverPeriod' => [
+                'mode' => $turnoverPeriod['mode'],
+                'year' => $turnoverPeriod['year'],
+                'month' => $turnoverPeriod['month'],
+                'label' => $turnoverPeriod['label'],
+            ],
             'educationStats' => $education,
             'turnoverByCompany' => $turnover,
             'halfDayAttendance' => $halfDayAttendance,
@@ -139,5 +149,58 @@ class DashboardController extends Controller
         }
 
         return CarbonImmutable::now()->startOfMonth();
+    }
+
+    /**
+     * @return array{
+     *     mode: string,
+     *     year: int,
+     *     month: int|null,
+     *     label: string,
+     *     start: CarbonImmutable,
+     *     end: CarbonImmutable
+     * }
+     */
+    private function selectedTurnoverPeriod(
+        Request $request,
+        CarbonImmutable $selectedMonth,
+    ): array {
+        $mode = $request->query('turnover_period') === 'monthly'
+            ? 'monthly'
+            : 'yearly';
+        $year = (int) $request->query('year', $selectedMonth->year);
+
+        if ($year < 1900 || $year > 2200) {
+            $year = $selectedMonth->year;
+        }
+
+        if ($mode === 'monthly') {
+            $start = CarbonImmutable::create(
+                $year,
+                $selectedMonth->month,
+                1,
+            )->startOfMonth();
+            $end = $start->endOfMonth();
+
+            return [
+                'mode' => $mode,
+                'year' => $start->year,
+                'month' => $start->month,
+                'label' => $start->locale('id')->translatedFormat('F Y'),
+                'start' => $start,
+                'end' => $end,
+            ];
+        }
+
+        $start = CarbonImmutable::create($year, 1, 1)->startOfYear();
+
+        return [
+            'mode' => 'yearly',
+            'year' => $start->year,
+            'month' => null,
+            'label' => 'Tahun '.$start->year,
+            'start' => $start,
+            'end' => $start->endOfYear(),
+        ];
     }
 }

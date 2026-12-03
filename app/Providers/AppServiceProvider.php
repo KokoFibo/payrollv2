@@ -93,6 +93,11 @@ class AppServiceProvider extends ServiceProvider
         );
 
         Gate::define(
+            'manage-periodic-minimum-salary',
+            fn (User $user): bool => (int) $user->role === 8,
+        );
+
+        Gate::define(
             'access-payroll-reports',
             fn (User $user): bool => (int) $user->role >= 6,
         );

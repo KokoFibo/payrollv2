@@ -38,7 +38,7 @@ const form = useForm({
 
 const canCreate = computed(() => props.stats.activeEmployees > 0);
 const canMutate = computed(() => (
-    Number(page.props.auth?.user?.role) === 8
+    Number(page.props.auth?.user?.role) >= 7
     || !page.props.auth?.can?.mutationLocked
 ));
 

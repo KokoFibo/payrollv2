@@ -17,7 +17,8 @@ test('renders the payroll dashboard with live summary data', function () {
             ->component('Dashboard')
             ->has('stats')
             ->has('today')
-            ->where('auth.can.superAdmin', false));
+            ->where('auth.can.superAdmin', false)
+            ->where('turnoverPeriod.mode', 'yearly'));
 });
 
 test('redirects guests from the payroll workspace to login', function () {
@@ -99,11 +100,14 @@ test('dashboard renders education turnover and half-day statistics for the selec
     ]);
 
     $this->actingAs($admin)
-        ->get('/admin?month=2026-12')
+        ->get('/admin?turnover_period=monthly&month=2026-12')
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('Dashboard')
             ->where('dashboardMonth.value', '2026-12')
+            ->where('turnoverPeriod.mode', 'monthly')
+            ->where('turnoverPeriod.year', 2026)
+            ->where('turnoverPeriod.month', 12)
             ->where('educationStats.total', 4)
             ->where('educationStats.items.0.level', 'SMA/SMK')
             ->where('educationStats.items.1.level', 'D3')
@@ -121,18 +125,58 @@ test('dashboard renders education turnover and half-day statistics for the selec
             ->where('stats.halfDayEmployees', 2));
 });
 
+test('dashboard renders yearly turnover by company', function () {
+    $admin = User::factory()->create(['role' => 5, 'email_verified_at' => now()]);
+    $company = Company::factory()->create(['name' => 'Company Tahunan', 'code' => 'YEAR']);
+
+    foreach ([
+        ['name' => 'Aktif 1', 'status' => KaryawanStatus::Pkwt->value, 'joined' => '2024-01-10', 'resigned' => null, 'blacklist' => null],
+        ['name' => 'Aktif 2', 'status' => KaryawanStatus::Pkwt->value, 'joined' => '2024-02-10', 'resigned' => null, 'blacklist' => null],
+        ['name' => 'Resigned', 'status' => KaryawanStatus::Resigned->value, 'joined' => '2024-03-10', 'resigned' => '2026-06-10', 'blacklist' => null],
+        ['name' => 'Blacklist', 'status' => KaryawanStatus::Blacklist->value, 'joined' => '2024-04-10', 'resigned' => null, 'blacklist' => '2026-08-10'],
+        ['name' => 'Masuk Tahun Ini', 'status' => KaryawanStatus::Pkwt->value, 'joined' => '2026-02-10', 'resigned' => null, 'blacklist' => null],
+    ] as $employee) {
+        Karyawan::factory()->create([
+            'company_id' => $company->id,
+            'nama' => $employee['name'],
+            'status_karyawan' => $employee['status'],
+            'tanggal_bergabung' => $employee['joined'],
+            'tanggal_resigned' => $employee['resigned'],
+            'tanggal_blacklist' => $employee['blacklist'],
+        ]);
+    }
+
+    $this->actingAs($admin)
+        ->get('/admin?year=2026')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('turnoverPeriod.mode', 'yearly')
+            ->where('turnoverPeriod.year', 2026)
+            ->where('turnoverPeriod.month', null)
+            ->where('turnoverPeriod.label', 'Tahun 2026')
+            ->where('turnoverByCompany.items.0.company_name', 'Company Tahunan')
+            ->where('turnoverByCompany.items.0.opening', 4)
+            ->where('turnoverByCompany.items.0.joined', 1)
+            ->where('turnoverByCompany.items.0.left', 2)
+            ->where('turnoverByCompany.items.0.closing', 3)
+            ->where('turnoverByCompany.items.0.turnover_rate', 57.1)
+            ->where('turnoverByCompany.totals.left', 2));
+});
+
 test('turnover month refresh only reloads turnover props', function () {
     $admin = User::factory()->create(['role' => 5, 'email_verified_at' => now()]);
 
     $response = $this->actingAs($admin)
-        ->get('/admin?month=2026-12')
+        ->get('/admin?turnover_period=monthly&month=2026-12')
         ->assertOk();
 
     $response->assertInertia(fn (Assert $page) => $page
         ->component('Dashboard')
-        ->reloadOnly(['turnoverByCompany', 'dashboardMonth'], fn (Assert $reload) => $reload
+        ->reloadOnly(['turnoverByCompany', 'turnoverPeriod'], fn (Assert $reload) => $reload
             ->has('turnoverByCompany')
-            ->where('dashboardMonth.value', '2026-12')
+            ->where('turnoverPeriod.mode', 'monthly')
+            ->where('turnoverPeriod.year', 2026)
+            ->where('turnoverPeriod.month', 12)
             ->missing('stats')
             ->missing('educationStats')
             ->missing('halfDayAttendance')));

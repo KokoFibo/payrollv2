@@ -39,7 +39,7 @@ const canManageDocuments = computed(() => Number(page.props.auth?.user?.role) >=
 const canMutateDocuments = computed(() => (
     props.editable
     && canManageDocuments.value
-    && (Number(page.props.auth?.user?.role) === 8 || !page.props.auth?.can?.mutationLocked)
+    && (Number(page.props.auth?.user?.role) >= 7 || !page.props.auth?.can?.mutationLocked)
 ));
 const zoomLabel = computed(() => `${Math.round(zoom.value * 100)}%`);
 const documentGroups = computed(() => {

@@ -20,7 +20,7 @@ class EnsureMutationsAreUnlocked
         if (
             $request->isMethodSafe()
             || $user === null
-            || (int) $user->role === 8
+            || in_array((int) $user->role, [7, 8], true)
             || in_array($request->route()?->getName(), self::ALLOWED_ROUTES, true)
         ) {
             return $next($request);
@@ -28,7 +28,7 @@ class EnsureMutationsAreUnlocked
 
         if (app(MutationLock::class)->locked()) {
             return back()->withErrors([
-                'mutation_lock' => 'Semua perubahan sedang dikunci oleh Super Admin. Hanya Developer yang dapat melakukan perubahan.',
+                'mutation_lock' => 'Semua perubahan sedang dikunci. Super Admin dan Developer tetap dapat melakukan perubahan.',
             ]);
         }
 

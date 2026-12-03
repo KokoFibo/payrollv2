@@ -83,9 +83,12 @@ class AiSearchController extends Controller
         $prompt = is_array($cached)
             ? (string) $cached['prompt']
             : trim((string) $validated['prompt']);
+        $context = $scope === AiSearchSchema::Attendance
+            ? ['attendance_date' => $validated['attendance_date'] ?? null]
+            : [];
         $plan = is_array($cached)
             ? $cached['plan']
-            : $planner->plan($scope, $prompt, $user);
+            : $planner->plan($scope, $prompt, $user, $context);
         $normalizedPlan = $queryService->normalizePlan($scope, $plan, $user);
         $token ??= (string) Str::uuid();
         Cache::put(

@@ -40,4 +40,33 @@ class SalaryAdjustmentHistoryService
             'created_by' => $actor->id,
         ]);
     }
+
+    /**
+     * @param  array<string, mixed>  $metadata
+     */
+    public function recordPeriodicAdjustment(
+        Karyawan $employee,
+        int $oldSalary,
+        User $actor,
+        string $reason,
+        array $metadata = [],
+    ): ?SalaryAdjustmentHistory {
+        $newSalary = (int) ($employee->gaji_pokok ?? 0);
+
+        if ($oldSalary === $newSalary) {
+            return null;
+        }
+
+        return SalaryAdjustmentHistory::query()->create([
+            'karyawan_id' => $employee->id,
+            'source' => 'periodic_adjustment',
+            'period_month' => now()->format('Y-m'),
+            'old_base_salary' => $oldSalary,
+            'new_base_salary' => $newSalary,
+            'base_salary_delta' => $newSalary - $oldSalary,
+            'reason' => $reason,
+            'raw_data' => $metadata,
+            'created_by' => $actor->id,
+        ]);
+    }
 }
