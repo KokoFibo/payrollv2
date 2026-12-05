@@ -13,6 +13,7 @@ use App\Models\Jabatan;
 use App\Models\Karyawan;
 use App\Models\SpecialWorkSchedule;
 use App\Support\Attendance\AttendanceAnomalyScanner;
+use App\Support\Attendance\AttendanceManualHoursSettings;
 use App\Support\Attendance\AttendanceMonthlySummaryService;
 use App\Support\Attendance\AttendanceRecordEditor;
 use App\Support\Attendance\AttendanceScheduleGuideData;
@@ -59,6 +60,7 @@ class AttendanceController extends Controller
         Request $request,
         NationalHolidayResolver $holidayResolver,
         AttendanceScheduleGuideData $scheduleGuideData,
+        AttendanceManualHoursSettings $manualHoursSettings,
     ): Response {
         Gate::authorize('manage-payroll');
 
@@ -200,6 +202,7 @@ class AttendanceController extends Controller
 
         return Inertia::render('Attendance/Index', [
             'records' => $records,
+            'manualHoursEnabled' => $manualHoursSettings->enabled(),
             'recentImports' => $recentImports,
             'specialWorkSchedules' => $specialWorkSchedules,
             'scheduleGuide' => [
@@ -521,6 +524,44 @@ class AttendanceController extends Controller
         ]);
     }
 
+    public function updateManualHours(
+        Request $request,
+        AttendanceRecord $attendance,
+        AttendanceManualHoursSettings $manualHoursSettings,
+    ): RedirectResponse {
+        Gate::authorize('manage-payroll');
+        abort_unless($manualHoursSettings->enabled(), 403);
+
+        if ($attendance->leave_request_id !== null) {
+            return back()->withErrors([
+                'attendance' => 'Attendance ini berasal dari pengajuan Cuti, Sakit, atau Izin. Ubah melalui menu Cuti & Izin.',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'worked_hours' => ['required', 'numeric', 'min:0', 'max:24'],
+            'overtime_hours' => ['required', 'numeric', 'min:0', 'max:24'],
+            'holiday_worked_hours' => ['required', 'numeric', 'min:0', 'max:24'],
+            'holiday_overtime_hours' => ['required', 'numeric', 'min:0', 'max:24'],
+            'night_shift_allowance' => ['required', 'numeric', 'min:0', 'max:24'],
+        ]);
+
+        $attendance->update([
+            'worked_hours' => round((float) $validated['worked_hours'], 1),
+            'overtime_hours' => round((float) $validated['overtime_hours'], 1),
+            'holiday_worked_hours' => round((float) $validated['holiday_worked_hours'], 1),
+            'holiday_overtime_hours' => round((float) $validated['holiday_overtime_hours'], 1),
+            'night_shift_allowance' => round((float) $validated['night_shift_allowance'], 1),
+            'recorded_by' => $request->user()->id,
+        ]);
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'title' => 'Jam attendance diperbarui',
+            'message' => 'Jam kerja, lembur, libur, lembur libur, dan shift malam berhasil disimpan manual.',
+        ]);
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -529,6 +570,7 @@ class AttendanceController extends Controller
         return [
             'id' => $record->id,
             'has_attendance' => true,
+            'manual_hours_editable' => $record->leave_request_id === null,
             'attendance_date' => $record->attendance_date->toDateString(),
             'status' => $record->status,
             'status_label' => AttendanceRecord::STATUSES[$record->status] ?? $record->status,
@@ -775,6 +817,7 @@ class AttendanceController extends Controller
         return [
             'id' => null,
             'has_attendance' => false,
+            'manual_hours_editable' => false,
             'attendance_date' => $attendanceDate,
             'status' => 'absent',
             'status_label' => 'Tanpa record',

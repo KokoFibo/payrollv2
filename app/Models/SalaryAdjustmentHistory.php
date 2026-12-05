@@ -35,6 +35,7 @@ class SalaryAdjustmentHistory extends Model
         'bulk_import' => 'Penyesuaian Gaji',
         'employee_edit' => 'Edit Employee',
         'periodic_adjustment' => 'Rekomendasi Gaji',
+        'periodic_undo' => 'Undo Rekomendasi Gaji',
     ];
 
     protected function casts(): array

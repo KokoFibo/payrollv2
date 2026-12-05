@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Enums\KaryawanStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Karyawan;
+use App\Support\Attendance\AttendanceManualHoursSettings;
 use App\Support\Payroll\AuditLogCenter;
 use App\Support\Payroll\MutationLock;
 use App\Support\Payroll\SalaryAdjustTemplateExporter;
@@ -23,6 +24,7 @@ class SuperAdminDashboardController extends Controller
         Request $request,
         AuditLogCenter $auditCenter,
         MutationLock $lock,
+        AttendanceManualHoursSettings $manualHoursSettings,
     ): Response {
         Gate::authorize('access-super-admin-dashboard');
 
@@ -45,6 +47,7 @@ class SuperAdminDashboardController extends Controller
             'auditEventOptions' => $audit['eventOptions'],
             'auditCategoryOptions' => $audit['categoryOptions'],
             'mutationLocked' => $lock->locked(),
+            'attendanceManualHoursEnabled' => $manualHoursSettings->enabled(),
         ]);
     }
 
@@ -60,6 +63,27 @@ class SuperAdminDashboardController extends Controller
             'message' => $validated['locked']
                 ? 'Status penguncian perubahan berhasil diperbarui.'
                 : 'Status pembukaan perubahan berhasil diperbarui.',
+        ]);
+    }
+
+    public function updateAttendanceManualHours(
+        Request $request,
+        AttendanceManualHoursSettings $manualHoursSettings,
+    ): RedirectResponse {
+        Gate::authorize('access-super-admin-dashboard');
+
+        $validated = $request->validate([
+            'attendance_manual_hours_enabled' => ['required', 'boolean'],
+        ]);
+        $enabled = (bool) $validated['attendance_manual_hours_enabled'];
+        $manualHoursSettings->updateEnabled($enabled);
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'title' => $enabled ? 'Input jam manual diaktifkan' : 'Input jam manual disembunyikan',
+            'message' => $enabled
+                ? 'Tombol isi jam manual sekarang tampil pada halaman attendance.'
+                : 'Tombol isi jam manual sekarang disembunyikan dari halaman attendance.',
         ]);
     }
 

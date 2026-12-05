@@ -9,6 +9,7 @@ use App\Models\Department;
 use App\Models\Directorate;
 use App\Models\Jabatan;
 use App\Models\Karyawan;
+use App\Models\SalaryAdjustmentHistory;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -16,6 +17,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class PeriodicSalaryAdjustmentService
@@ -34,6 +36,8 @@ class PeriodicSalaryAdjustmentService
         'Customs Affairs',
         'GA',
     ];
+
+    public const UNDO_TTL_DAYS = 7;
 
     public function __construct(
         private readonly SalaryAdjustmentHistoryService $history,
@@ -165,12 +169,18 @@ class PeriodicSalaryAdjustmentService
      *     jabatan_id: int|null
      * }  $filters
      */
-    public function increment(array $filters, User $actor): int
+    public function increment(array $filters, User $actor, string $operationId): int
     {
         $reason = 'Kenaikan gaji berkala +Rp100.000';
         $recommendation = $this->recommendation($filters['tenure']);
 
-        return DB::transaction(function () use ($filters, $actor, $reason, $recommendation): int {
+        return DB::transaction(function () use (
+            $filters,
+            $actor,
+            $operationId,
+            $reason,
+            $recommendation,
+        ): int {
             $employees = $this->eligibleQuery($filters)
                 ->lockForUpdate()
                 ->get();
@@ -190,6 +200,7 @@ class PeriodicSalaryAdjustmentService
                     $reason,
                     [
                         'action' => 'increment_100k',
+                        'operation_id' => $operationId,
                         'tenure' => $filters['tenure'],
                         'recommended_salary' => $recommendation,
                     ],
@@ -216,6 +227,7 @@ class PeriodicSalaryAdjustmentService
         array $filters,
         int $newSalary,
         User $actor,
+        string $operationId,
     ): bool {
         $recommendation = $this->recommendation($filters['tenure']);
 
@@ -224,6 +236,7 @@ class PeriodicSalaryAdjustmentService
             $filters,
             $newSalary,
             $actor,
+            $operationId,
             $recommendation,
         ): bool {
             /** @var Karyawan|null $eligibleEmployee */
@@ -261,6 +274,7 @@ class PeriodicSalaryAdjustmentService
                 'Penyesuaian gaji individual dari rekomendasi gaji',
                 [
                     'action' => 'individual_edit',
+                    'operation_id' => $operationId,
                     'tenure' => $filters['tenure'],
                     'recommended_salary' => $recommendation,
                 ],
@@ -270,9 +284,9 @@ class PeriodicSalaryAdjustmentService
         });
     }
 
-    public function adjustMinimum(User $actor): int
+    public function adjustMinimum(User $actor, string $operationId): int
     {
-        return DB::transaction(function () use ($actor): int {
+        return DB::transaction(function () use ($actor, $operationId): int {
             $employees = $this->minimumEligibleQuery()
                 ->lockForUpdate()
                 ->get();
@@ -291,6 +305,7 @@ class PeriodicSalaryAdjustmentService
                     'Penyesuaian ke gaji minimum Rp2.200.000',
                     [
                         'action' => 'minimum_salary',
+                        'operation_id' => $operationId,
                         'minimum_salary' => self::MINIMUM_SALARY,
                     ],
                 );
@@ -298,6 +313,94 @@ class PeriodicSalaryAdjustmentService
             }
 
             return $changed;
+        });
+    }
+
+    public function undo(string $operationId, User $actor): int
+    {
+        return DB::transaction(function () use ($operationId, $actor): int {
+            $histories = SalaryAdjustmentHistory::query()
+                ->where('source', 'periodic_adjustment')
+                ->where('raw_data->operation_id', $operationId)
+                ->orderBy('id')
+                ->get();
+
+            if ($histories->isEmpty()) {
+                throw ValidationException::withMessages([
+                    'undo' => 'Operasi penyesuaian tidak ditemukan atau sudah dibatalkan.',
+                ]);
+            }
+
+            $operationStartedAt = $histories
+                ->sortBy('created_at')
+                ->first()
+                ->created_at;
+
+            if ($operationStartedAt->addDays(self::UNDO_TTL_DAYS)->lte(now())) {
+                throw ValidationException::withMessages([
+                    'undo' => 'Batas waktu undo 7 hari sudah berakhir.',
+                ]);
+            }
+
+            if ($histories->contains(
+                fn (SalaryAdjustmentHistory $history): bool => filled($history->raw_data['undone_at'] ?? null),
+            )) {
+                throw ValidationException::withMessages([
+                    'undo' => 'Operasi ini sudah pernah dibatalkan.',
+                ]);
+            }
+
+            $employees = Karyawan::query()
+                ->whereIn('id', $histories->pluck('karyawan_id'))
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            foreach ($histories as $history) {
+                /** @var Karyawan|null $employee */
+                $employee = $employees->get($history->karyawan_id);
+
+                if (
+                    $employee === null
+                    || $history->old_base_salary === null
+                    || $history->new_base_salary === null
+                    || (int) $employee->gaji_pokok !== $history->new_base_salary
+                ) {
+                    throw ValidationException::withMessages([
+                        'undo' => 'Undo dibatalkan karena gaji salah satu karyawan sudah berubah setelah operasi.',
+                    ]);
+                }
+            }
+
+            $undoneAt = now();
+
+            foreach ($histories as $history) {
+                /** @var Karyawan $employee */
+                $employee = $employees->get($history->karyawan_id);
+                $currentSalary = (int) $employee->gaji_pokok;
+                $employee->update([
+                    'gaji_pokok' => $history->old_base_salary,
+                    'tanggal_update' => $undoneAt->toDateString(),
+                ]);
+                $this->history->recordPeriodicAdjustment(
+                    $employee->refresh(),
+                    $currentSalary,
+                    $actor,
+                    'Undo '.$history->reason,
+                    [
+                        'action' => 'undo',
+                        'operation_id' => $operationId.'-undo-'.Str::uuid(),
+                        'undone_operation_id' => $operationId,
+                    ],
+                    'periodic_undo',
+                );
+                $rawData = $history->raw_data ?? [];
+                $rawData['undone_at'] = $undoneAt->toIso8601String();
+                $rawData['undone_by'] = $actor->id;
+                $history->update(['raw_data' => $rawData]);
+            }
+
+            return $histories->count();
         });
     }
 

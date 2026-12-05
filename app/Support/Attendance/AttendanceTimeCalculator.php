@@ -48,6 +48,49 @@ class AttendanceTimeCalculator
 
         if (
             $schedule->profile !== 'security'
+            && $firstIn !== null
+            && $firstOut !== null
+            && $secondIn === null
+            && $secondOut === null
+            && $overtimeIn === null
+            && $overtimeOut === null
+        ) {
+            $workedHours = $this->floorToHalfHour(
+                $this->hoursBetween($firstIn, $firstOut),
+            );
+            $notes = [
+                ...$notes,
+                ...$completenessIssues,
+                'Punch berhenti pada jam istirahat; jam kerja dihitung sampai first out dan record masuk review.',
+            ];
+
+            if ($schedule->isHolidayPay) {
+                return [
+                    'worked_hours' => 0.0,
+                    'overtime_hours' => 0.0,
+                    'holiday_worked_hours' => (float) ($workedHours * 2),
+                    'holiday_overtime_hours' => 0.0,
+                    'night_shift_allowance' => 0.0,
+                    'requires_review' => true,
+                    'is_half_day' => false,
+                    'notes' => $notes,
+                ];
+            }
+
+            return [
+                'worked_hours' => $workedHours,
+                'overtime_hours' => 0.0,
+                'holiday_worked_hours' => 0.0,
+                'holiday_overtime_hours' => 0.0,
+                'night_shift_allowance' => 0.0,
+                'requires_review' => true,
+                'is_half_day' => false,
+                'notes' => $notes,
+            ];
+        }
+
+        if (
+            $schedule->profile !== 'security'
             && ! isset($punches[3])
             && ! isset($punches[5])
         ) {
@@ -72,10 +115,10 @@ class AttendanceTimeCalculator
             $actualHours = $this->hoursBetween($firstIn, $secondOut);
             $workedHours = min(
                 $schedule->standardWorkHours / 2,
-                max(0.0, $actualHours - $schedule->breakHours),
+                max(0.0, $actualHours),
             );
             $overtimeHours = 0.0;
-            $notes[] = 'Kerja setengah hari: jam kerja dihitung dari selisih punch masuk dan keluar tanpa potongan keterlambatan.';
+            $notes[] = 'Kerja setengah hari: jam kerja dihitung dari selisih punch masuk dan keluar, maksimal setengah jam kerja reguler, tanpa potongan keterlambatan.';
         } elseif ($schedule->profile === 'security') {
             [$workedHours, $overtimeHours] = $this->securityHours(
                 $schedule,
@@ -500,9 +543,9 @@ class AttendanceTimeCalculator
 
         if ($isSecondOutBand) {
             if (! $hasOvertimePair) {
-                $notes[] = 'QC Aging: second out pukul 16:00-16:29 tanpa pasangan OT dihitung 8 jam kerja.';
+                $notes[] = 'QC Aging: second out pukul 16:00-16:29 tanpa pasangan OT memakai batas jam kerja reguler.';
 
-                return [8.0, 0.0];
+                return [$schedule->standardWorkHours, 0.0];
             }
 
             $rawOvertimeHours = $this->floorToHalfHour(
@@ -511,7 +554,7 @@ class AttendanceTimeCalculator
             $recognizedOvertimeHours = max(0.0, $rawOvertimeHours - 1.0);
             $notes[] = 'QC Aging: second out pukul 16:00-16:29, jam kerja 8 jam dan 1 jam OT dikurangkan.';
 
-            return [8.0, $recognizedOvertimeHours];
+            return [$schedule->standardWorkHours, $recognizedOvertimeHours];
         }
 
         if ($schedule->shift === 'night') {
@@ -523,9 +566,9 @@ class AttendanceTimeCalculator
 
             if ($isNightSecondOutBand) {
                 if (! $hasOvertimePair) {
-                    $notes[] = 'QC Aging: second out pukul 04:00-04:29 tanpa pasangan OT dihitung 8 jam kerja.';
+                    $notes[] = 'QC Aging: second out pukul 04:00-04:29 tanpa pasangan OT memakai batas jam kerja reguler.';
 
-                    return [8.0, 0.0];
+                    return [$schedule->standardWorkHours, 0.0];
                 }
 
                 $overtimeStart = $this->roundOvertimeStart(
@@ -535,7 +578,7 @@ class AttendanceTimeCalculator
                     $this->hoursBetween($overtimeStart, $overtimeOut),
                 );
 
-                return [8.0, max(0.0, $rawOvertimeHours - 1.0)];
+                return [$schedule->standardWorkHours, max(0.0, $rawOvertimeHours - 1.0)];
             }
         }
 
@@ -590,7 +633,22 @@ class AttendanceTimeCalculator
             return 0.0;
         }
 
-        if (in_array($schedule->profile, ['security', 'qc_aging'], true)) {
+        if ($schedule->profile === 'security') {
+            $lastOut = $secondOut ?? $firstOut;
+            $securityCutoff = $schedule->expectedCheckIn->isSaturday()
+                ? $schedule->expectedCheckOut
+                : $schedule->expectedCheckOut->setTime(5, 0);
+
+            if ($lastOut === null || $lastOut->lessThan($securityCutoff)) {
+                $notes[] = 'Allowance shift malam tidak diberikan karena checkout sebelum batas Security.';
+
+                return 0.0;
+            }
+
+            return 1.0;
+        }
+
+        if ($schedule->profile === 'qc_aging') {
             $lastOut = $this->latestPunch($firstOut, $secondOut, $overtimeOut);
 
             if ($lastOut === null || $lastOut->lessThan($schedule->expectedCheckOut)) {

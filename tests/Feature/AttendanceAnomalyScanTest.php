@@ -22,20 +22,20 @@ test('admin scans only the selected attendance date or date range', function () 
     attendanceScanRecord($employee, '2026-11-20', 7.5);
 
     $this->actingAs($admin)
-        ->getJson(route('admin.attendance.anomalies', [
+        ->postJson(route('admin.attendance.anomalies'), [
             'start_date' => '2026-11-19',
             'end_date' => '2026-11-19',
-        ]))
+        ])
         ->assertOk()
         ->assertJsonPath('period.days', 1)
         ->assertJsonPath('summary.records', 1)
         ->assertJsonCount(0, 'results');
 
     $this->actingAs($admin)
-        ->getJson(route('admin.attendance.anomalies', [
+        ->postJson(route('admin.attendance.anomalies'), [
             'start_date' => '2026-11-19',
             'end_date' => '2026-11-20',
-        ]))
+        ])
         ->assertOk()
         ->assertJsonPath('period.days', 2)
         ->assertJsonPath('summary.records', 2);
@@ -66,10 +66,10 @@ test('scan detects missing regular checkout and checkout in the break window', f
     ]);
 
     $response = $this->actingAs($admin)
-        ->getJson(route('admin.attendance.anomalies', [
+        ->postJson(route('admin.attendance.anomalies'), [
             'start_date' => '2026-11-19',
             'end_date' => '2026-11-19',
-        ]))
+        ])
         ->assertOk();
 
     $codes = collect($response->json('results'))->pluck('code');
@@ -96,10 +96,10 @@ test('scan skips records that already require review', function () {
     ]);
 
     $this->actingAs($admin)
-        ->getJson(route('admin.attendance.anomalies', [
+        ->postJson(route('admin.attendance.anomalies'), [
             'start_date' => '2026-11-19',
             'end_date' => '2026-11-19',
-        ]))
+        ])
         ->assertOk()
         ->assertJsonPath('summary.records', 1)
         ->assertJsonPath('summary.skipped_review', 1)
@@ -120,10 +120,10 @@ test('scan does not report duplicate punches as anomalies', function () {
     ]);
 
     $this->actingAs($admin)
-        ->getJson(route('admin.attendance.anomalies', [
+        ->postJson(route('admin.attendance.anomalies'), [
             'start_date' => '2026-11-19',
             'end_date' => '2026-11-19',
-        ]))
+        ])
         ->assertOk()
         ->assertJsonCount(0, 'results');
 });
@@ -143,12 +143,12 @@ test('scan includes work hour and overtime threshold anomalies', function () {
     ]);
 
     $response = $this->actingAs($admin)
-        ->getJson(route('admin.attendance.anomalies', [
+        ->postJson(route('admin.attendance.anomalies'), [
             'start_date' => '2026-11-19',
             'end_date' => '2026-11-19',
             'short_work_minutes' => 60,
             'overtime_threshold_hours' => 4,
-        ]))
+        ])
         ->assertOk();
 
     $codes = collect($response->json('results'))->pluck('code');
@@ -156,6 +156,49 @@ test('scan includes work hour and overtime threshold anomalies', function () {
     expect($codes)
         ->toContain('WORK_HOURS_SHORT')
         ->toContain('OVERTIME_EXCESSIVE');
+});
+
+test('scan marks critical and warning anomalies for review', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Production']);
+    $jabatan = Jabatan::factory()->create(['name' => 'General Worker']);
+    $criticalEmployee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+    $warningEmployee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+    $criticalRecord = attendanceScanRecord($criticalEmployee, '2026-11-19', 8, [
+        'second_out' => null,
+        'overtime_in' => '17:49:00',
+        'overtime_out' => '20:06:00',
+        'overtime_hours' => 2,
+    ]);
+    $warningRecord = attendanceScanRecord($warningEmployee, '2026-11-19', 8, [
+        'second_in' => '12:34:00',
+        'status' => 'late',
+        'late_minutes' => 4,
+    ]);
+
+    expect($criticalRecord->requires_review)->toBeFalse()
+        ->and($warningRecord->requires_review)->toBeFalse();
+
+    $response = $this->actingAs($admin)
+        ->postJson(route('admin.attendance.anomalies'), [
+            'start_date' => '2026-11-19',
+            'end_date' => '2026-11-19',
+        ])
+        ->assertOk();
+
+    $codes = collect($response->json('results'))->pluck('code');
+
+    expect($codes)
+        ->toContain('SECOND_OUT_MISSING')
+        ->toContain('SECOND_IN_LATE')
+        ->and($criticalRecord->refresh()->requires_review)->toBeTrue()
+        ->and($warningRecord->refresh()->requires_review)->toBeTrue();
 });
 
 test('scan detects second in after the selected break return', function () {
@@ -173,10 +216,10 @@ test('scan detects second in after the selected break return', function () {
     ]);
 
     $response = $this->actingAs($admin)
-        ->getJson(route('admin.attendance.anomalies', [
+        ->postJson(route('admin.attendance.anomalies'), [
             'start_date' => '2026-11-19',
             'end_date' => '2026-11-19',
-        ]))
+        ])
         ->assertOk();
 
     expect(collect($response->json('results'))->pluck('code'))
@@ -210,10 +253,10 @@ test('scan uses the active special work schedule', function () {
     ]);
 
     $response = $this->actingAs($admin)
-        ->getJson(route('admin.attendance.anomalies', [
+        ->postJson(route('admin.attendance.anomalies'), [
             'start_date' => '2026-11-19',
             'end_date' => '2026-11-19',
-        ]))
+        ])
         ->assertOk();
 
     expect($response->json('results.0.schedule_context'))->toBe('Jadwal khusus: Ramadan')
@@ -246,10 +289,10 @@ test('scan uses company calendar exceptions', function () {
     ]);
 
     $response = $this->actingAs($admin)
-        ->getJson(route('admin.attendance.anomalies', [
+        ->postJson(route('admin.attendance.anomalies'), [
             'start_date' => '2026-11-20',
             'end_date' => '2026-11-20',
-        ]))
+        ])
         ->assertOk();
 
     expect($response->json('results.0.schedule_context'))->toBe('Pengecualian kalender: Libur Perusahaan Uji');
@@ -278,10 +321,10 @@ test('scan respects a first out after midnight on a night shift', function () {
     ]);
 
     $response = $this->actingAs($admin)
-        ->getJson(route('admin.attendance.anomalies', [
+        ->postJson(route('admin.attendance.anomalies'), [
             'start_date' => '2026-11-20',
             'end_date' => '2026-11-20',
-        ]))
+        ])
         ->assertOk();
 
     $codes = collect($response->json('results'))->pluck('code');
@@ -311,10 +354,10 @@ test('scan treats an early security checkout as normal', function () {
     ]);
 
     $this->actingAs($admin)
-        ->getJson(route('admin.attendance.anomalies', [
+        ->postJson(route('admin.attendance.anomalies'), [
             'start_date' => '2026-11-20',
             'end_date' => '2026-11-20',
-        ]))
+        ])
         ->assertOk()
         ->assertJsonCount(0, 'results');
 });
@@ -333,11 +376,11 @@ test('scan flags second out more than four hours after checkout', function () {
     ]);
 
     $response = $this->actingAs($admin)
-        ->getJson(route('admin.attendance.anomalies', [
+        ->postJson(route('admin.attendance.anomalies'), [
             'start_date' => '2026-11-19',
             'end_date' => '2026-11-19',
             'overtime_threshold_hours' => 4,
-        ]))
+        ])
         ->assertOk();
 
     $codes = collect($response->json('results'))->pluck('code');
@@ -351,10 +394,10 @@ test('scan rejects a range longer than thirty one days', function () {
     $admin = User::factory()->create(['role' => 5]);
 
     $this->actingAs($admin)
-        ->getJson(route('admin.attendance.anomalies', [
+        ->postJson(route('admin.attendance.anomalies'), [
             'start_date' => '2026-11-01',
             'end_date' => '2026-12-02',
-        ]))
+        ])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('end_date');
 });
@@ -363,10 +406,10 @@ test('scan forbids users without payroll access', function () {
     $user = User::factory()->create(['role' => 4]);
 
     $this->actingAs($user)
-        ->getJson(route('admin.attendance.anomalies', [
+        ->postJson(route('admin.attendance.anomalies'), [
             'start_date' => '2026-11-19',
             'end_date' => '2026-11-19',
-        ]))
+        ])
         ->assertForbidden();
 });
 

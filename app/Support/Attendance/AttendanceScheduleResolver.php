@@ -151,12 +151,12 @@ class AttendanceScheduleResolver
             : [];
         $breakRules = $specialBreakRules !== []
             ? $specialBreakRules
-            : ($regularBreakRules !== []
+            : ($regularSchedule !== null
                 ? $regularBreakRules
                 : (is_array($shiftConfig['break_rules'] ?? null) ? $shiftConfig['break_rules'] : []));
-        $breakWindow = $specialBreakRules !== [] || $regularBreakRules !== []
+        $breakWindow = $breakRules !== []
             ? $this->breakWindow($expectedCheckIn, $breakRules)
-            : ($shiftConfig['break_window'] ?? null);
+            : ($scheduleSource === null ? ($shiftConfig['break_window'] ?? null) : null);
         $expectedOvertimeStart = $this->relativeTime(
             $attendanceDate,
             $specialSchedule?->overtime_starts_at ?? $regularSchedule?->overtime_starts_at,

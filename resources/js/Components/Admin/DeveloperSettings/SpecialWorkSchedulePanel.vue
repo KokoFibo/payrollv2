@@ -359,7 +359,7 @@ function formatDate(value) {
                     <div>
                         <h3 class="text-sm font-semibold text-slate-900 dark:text-white">Upload perubahan jadwal dari Excel</h3>
                         <p class="mt-1 max-w-3xl text-xs leading-5 text-slate-500 dark:text-slate-400">
-                            Isi tab Jadwal Ramadan. Ulangi baris jadwal yang sama untuk menambahkan beberapa shift istirahat.
+                            Isi tab Jadwal Ramadan pada pedoman yang diunduh. Ulangi baris jadwal yang sama untuk menambahkan beberapa shift istirahat.
                             Jadwal baru akan ditambahkan atau diperbarui; jadwal lain tidak dihapus.
                         </p>
                     </div>

@@ -70,6 +70,8 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
                 ->name('increment');
             Route::post('/minimum', [PeriodicSalaryAdjustmentController::class, 'minimum'])
                 ->name('minimum');
+            Route::post('/undo', [PeriodicSalaryAdjustmentController::class, 'undo'])
+                ->name('undo');
             Route::get('/export', [PeriodicSalaryAdjustmentController::class, 'export'])
                 ->name('export');
             Route::put('/{karyawan}', [PeriodicSalaryAdjustmentController::class, 'update'])
@@ -122,7 +124,7 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
             ->name('ai-search.search');
         Route::get('/ai-search/export', [AiSearchController::class, 'exportAttendance'])
             ->name('ai-search.export');
-        Route::get('/anomalies', [AttendanceController::class, 'scanAnomalies'])->name('anomalies');
+        Route::post('/anomalies', [AttendanceController::class, 'scanAnomalies'])->name('anomalies');
         Route::get('/{attendance}/detail', [AttendanceController::class, 'detail'])
             ->name('detail');
         Route::get('/schedule-guide', [AttendanceScheduleGuideController::class, 'download'])
@@ -137,6 +139,7 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
         Route::post('/', [AttendanceController::class, 'store'])->name('store');
         Route::delete('/day', [AttendanceController::class, 'destroyDay'])->name('destroy-day');
         Route::put('/inline', [AttendanceController::class, 'updateInline'])->name('update-inline');
+        Route::put('/{attendance}/manual-hours', [AttendanceController::class, 'updateManualHours'])->name('manual-hours.update');
         Route::put('/{attendance}/review', [AttendanceController::class, 'resolveReview'])->name('resolve-review');
         Route::delete('/{attendance}/review', [AttendanceController::class, 'destroyReview'])->name('destroy-review');
         Route::put('/{attendance}', [AttendanceController::class, 'update'])->name('update');
@@ -191,6 +194,9 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
     Route::put('/super-admin-dashboard/mutation-lock', [SuperAdminDashboardController::class, 'updateMutationLock'])
         ->middleware('can:access-super-admin-dashboard')
         ->name('super-admin-dashboard.mutation-lock.update');
+    Route::put('/super-admin-dashboard/attendance-manual-hours', [SuperAdminDashboardController::class, 'updateAttendanceManualHours'])
+        ->middleware('can:access-super-admin-dashboard')
+        ->name('super-admin-dashboard.attendance-manual-hours.update');
     Route::get('/senior-admin-dashboard', [SeniorAdminDashboardController::class, 'index'])
         ->middleware('can:access-senior-admin-dashboard')
         ->name('senior-admin-dashboard.index');

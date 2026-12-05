@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from "vue";
 import { Head, router, useForm, usePage } from "@inertiajs/vue3";
 import { useConfirm } from "primevue/useconfirm";
+import Tooltip from "primevue/tooltip";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 import StatCard from "@/Components/Admin/StatCard.vue";
@@ -9,6 +10,8 @@ import FormField from "@/Components/Admin/FormField.vue";
 import EmptyState from "@/Components/Admin/EmptyState.vue";
 import EmployeeAutocomplete from "@/Components/Admin/EmployeeAutocomplete.vue";
 import SearchFilterToolbar from "@/Components/Admin/SearchFilterToolbar.vue";
+
+const vTooltip = Tooltip;
 
 const props = defineProps({
     adjustments: { type: Object, required: true },
@@ -315,8 +318,8 @@ function periodLabel(adjustment) {
                 eyebrow="Payroll variables"
             >
                 <template #actions>
-                    <Button v-if="canMutate" label="Kelola nama" icon="pi pi-list" severity="secondary" outlined @click="openVariableManager" />
-                    <Button v-if="canMutate" label="Tambah data" icon="pi pi-plus" severity="danger" @click="openCreate" />
+                    <Button v-if="canMutate" v-tooltip.bottom="'Buka pengelolaan nama bonus dan potongan'" label="Kelola nama" icon="pi pi-list" severity="secondary" outlined @click="openVariableManager" />
+                    <Button v-if="canMutate" v-tooltip.bottom="'Tambahkan transaksi bonus atau potongan'" label="Tambah data" icon="pi pi-plus" severity="danger" @click="openCreate" />
                 </template>
             </PageHeader>
 
@@ -352,6 +355,8 @@ function periodLabel(adjustment) {
                             panel-id="payroll-adjustment-filter-panel"
                             placeholder="Cari NIP, nama, atau variable"
                             :filter-count="activeFilterCount"
+                            clear-tooltip="Hapus kata pencarian"
+                            :filter-tooltip="filtersExpanded ? 'Sembunyikan filter' : 'Tampilkan filter'"
                             @search="onSearch"
                         >
                             <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -359,6 +364,7 @@ function periodLabel(adjustment) {
                                     Persempit transaksi berdasarkan jenis, jadwal, atau status.
                                 </p>
                                 <Button
+                                    v-tooltip.bottom="'Hapus semua filter yang aktif'"
                                     label="Reset filter"
                                     icon="pi pi-filter-slash"
                                     severity="secondary"
@@ -451,9 +457,9 @@ function periodLabel(adjustment) {
                         <Column header="Aksi" style="width: 160px">
                             <template #body="{ data }">
                                 <div v-if="canMutate" class="flex justify-end gap-1">
-                                    <Button icon="pi pi-pencil" text rounded severity="secondary" aria-label="Edit" @click="openEdit(data)" />
-                                    <Button :icon="data.is_active ? 'pi pi-pause' : 'pi pi-play'" text rounded severity="secondary" :aria-label="data.is_active ? 'Nonaktifkan' : 'Aktifkan'" @click="toggle(data)" />
-                                    <Button icon="pi pi-trash" text rounded severity="danger" aria-label="Hapus" @click="remove(data)" />
+                                    <Button v-tooltip.bottom="'Edit transaksi bonus/potongan'" icon="pi pi-pencil" text rounded severity="secondary" aria-label="Edit" @click="openEdit(data)" />
+                                    <Button v-tooltip.bottom="data.is_active ? 'Nonaktifkan dan hitung ulang payroll draft' : 'Aktifkan dan hitung ulang payroll draft'" :icon="data.is_active ? 'pi pi-pause' : 'pi pi-play'" text rounded severity="secondary" :aria-label="data.is_active ? 'Nonaktifkan' : 'Aktifkan'" @click="toggle(data)" />
+                                    <Button v-tooltip.bottom="'Hapus transaksi bonus/potongan'" icon="pi pi-trash" text rounded severity="danger" aria-label="Hapus" @click="remove(data)" />
                                 </div>
                             </template>
                         </Column>
@@ -481,6 +487,7 @@ function periodLabel(adjustment) {
                             </div>
                             <Button
                                 v-if="!editing && form.items.length > 1"
+                                v-tooltip.bottom="'Hapus baris bonus/potongan ini'"
                                 type="button"
                                 icon="pi pi-trash"
                                 text
@@ -552,6 +559,7 @@ function periodLabel(adjustment) {
 
                 <Button
                     v-if="!editing"
+                    v-tooltip.bottom="'Tambah baris bonus dan potongan'"
                     type="button"
                     label="Tambah baris"
                     icon="pi pi-plus"
@@ -566,8 +574,8 @@ function periodLabel(adjustment) {
                 </Message>
 
                 <div class="flex justify-end gap-2">
-                    <Button type="button" label="Batal" severity="secondary" text @click="dialogVisible = false" />
-                    <Button type="submit" :label="editing ? 'Simpan perubahan' : 'Simpan data'" icon="pi pi-check" severity="danger" :loading="form.processing" />
+                    <Button v-tooltip.bottom="'Tutup tanpa menyimpan perubahan'" type="button" label="Batal" severity="secondary" text @click="dialogVisible = false" />
+                    <Button v-tooltip.bottom="editing ? 'Simpan perubahan transaksi' : 'Simpan transaksi bonus/potongan'" type="submit" :label="editing ? 'Simpan perubahan' : 'Simpan data'" icon="pi pi-check" severity="danger" :loading="form.processing" />
                 </div>
             </form>
         </Dialog>
@@ -587,13 +595,14 @@ function periodLabel(adjustment) {
                     </FormField>
                     <div class="flex items-end gap-2">
                         <Button
+                            v-tooltip.bottom="editingVariable ? 'Simpan nama variable' : 'Tambah nama variable'"
                             type="submit"
                             :label="editingVariable ? 'Simpan' : 'Tambah'"
                             :icon="editingVariable ? 'pi pi-check' : 'pi pi-plus'"
                             severity="danger"
                             :loading="variableForm.processing"
                         />
-                        <Button v-if="editingVariable" type="button" icon="pi pi-times" severity="secondary" outlined aria-label="Batal edit" @click="resetVariableForm" />
+                        <Button v-if="editingVariable" v-tooltip.bottom="'Batalkan perubahan nama variable'" type="button" icon="pi pi-times" severity="secondary" outlined aria-label="Batal edit" @click="resetVariableForm" />
                     </div>
                 </form>
 
@@ -610,8 +619,8 @@ function periodLabel(adjustment) {
                     <Column header="Aksi" style="width: 120px">
                         <template #body="{ data }">
                             <div v-if="canMutate" class="flex justify-end gap-1">
-                                <Button icon="pi pi-pencil" text rounded severity="secondary" aria-label="Edit nama" @click="editVariable(data)" />
-                                <Button icon="pi pi-trash" text rounded severity="danger" aria-label="Hapus nama" @click="removeVariable(data)" />
+                                <Button v-tooltip.bottom="'Edit nama bonus/potongan'" icon="pi pi-pencil" text rounded severity="secondary" aria-label="Edit nama" @click="editVariable(data)" />
+                                <Button v-tooltip.bottom="'Hapus nama bonus/potongan'" icon="pi pi-trash" text rounded severity="danger" aria-label="Hapus nama" @click="removeVariable(data)" />
                             </div>
                         </template>
                     </Column>

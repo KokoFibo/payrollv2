@@ -10,6 +10,7 @@ use App\Models\Department;
 use App\Models\Jabatan;
 use App\Models\Karyawan;
 use App\Models\NationalHoliday;
+use App\Models\SpecialWorkSchedule;
 use App\Models\User;
 use App\Support\Attendance\AttendancePolicySettings;
 use Illuminate\Http\UploadedFile;
@@ -125,7 +126,7 @@ test('admin imports attendance with employee matching and schedule comparison', 
         ->and($import->raw_punch_count)->toBe(23)
         ->and($import->duplicate_punch_count)->toBe(2)
         ->and($import->missing_punch_count)->toBe(1)
-        ->and($import->late_count)->toBe(2)
+        ->and($import->late_count)->toBe(1)
         ->and($import->unmatched_user_ids)->toBe(['9999']);
 
     $records = AttendanceRecord::query()
@@ -184,7 +185,7 @@ test('admin imports attendance with employee matching and schedule comparison', 
         ->second_out->toBe('07:05:00')
         ->last_out_day_offset->toBe(1)
         ->worked_hours->toBe('8.0')
-        ->night_shift_allowance->toBe('0.0')
+        ->night_shift_allowance->toBe('1.0')
         ->late_minutes->toBe(0)
         ->late_penalty_hours->toBeNull()
         ->early_leave_minutes->toBe(0)
@@ -303,7 +304,7 @@ test('attendance import applies a company calendar override on a national holida
         ->comparison_notes->toContain('diperlakukan sebagai hari kerja');
 });
 
-test('attendance import maps a missing second checkout into overtime slots', function () {
+test('attendance import maps checkout near the shift end before overtime', function () {
     $admin = User::factory()->create(['role' => 5]);
     $production = Department::factory()->create(['name' => 'Production']);
     $generalWorker = Jabatan::factory()->create(['name' => 'General Worker']);
@@ -337,13 +338,13 @@ test('attendance import maps a missing second checkout into overtime slots', fun
         ->first_in->toBe('07:41:00')
         ->first_out->toBe('12:05:00')
         ->second_in->toBe('12:54:00')
-        ->second_out->toBeNull()
-        ->overtime_in->toBe('17:49:00')
-        ->overtime_out->toBe('20:06:00')
+        ->second_out->toBe('17:49:00')
+        ->overtime_in->toBe('20:06:00')
+        ->overtime_out->toBeNull()
         ->worked_hours->toBe('8.0')
-        ->overtime_hours->toBe('2.0')
+        ->overtime_hours->toBe('0.5')
         ->requires_review->toBeTrue()
-        ->comparison_notes->toContain('Punch keluar reguler (second out) belum tersedia.');
+        ->comparison_notes->toContain('Punch masuk lembur ditemukan tanpa punch keluar lembur.');
 });
 
 test('attendance import maps two effective punches to first in and second out', function () {
@@ -466,7 +467,7 @@ test('attendance import maps the new production break shifts', function () {
             [null, null, null, '12:00 PM'],
             [null, null, null, '5:00 PM'],
             [$nightEmployee->nip, 'Break Shift One Night', 'Production', '8:00 PM'],
-            [null, null, null, '11:00 PM'],
+            [null, null, null, '11:30 PM'],
             [null, null, null, '12:00 AM+'],
             [null, null, null, '5:00 AM+'],
         ], '2026-11-19'),
@@ -490,13 +491,117 @@ test('attendance import maps the new production break shifts', function () {
         ->requires_review->toBeFalse()
         ->and($records[$nightEmployee->id])
         ->shift->toBe('night')
-        ->first_out->toBe('23:00:00')
+        ->first_out->toBe('23:30:00')
         ->second_in->toBe('00:00:00')
         ->worked_hours->toBe('8.0')
         ->requires_review->toBeFalse();
 });
 
-test('attendance import applies general half-day and late night allowance rules', function () {
+test('attendance import maps checkout after a missing break return to second out', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $production = Department::factory()->create(['name' => 'Production']);
+    $generalWorker = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employee = Karyawan::factory()->create([
+        'nip' => 6095,
+        'nama' => 'Missing Break Return Employee',
+        'department_id' => $production->id,
+        'jabatan_id' => $generalWorker->id,
+    ]);
+    $file = UploadedFile::fake()->createWithContent(
+        'missing-break-return.xlsx',
+        attendanceImportWorkbook([
+            ['User ID', 'Name', 'Department', '19'],
+            [$employee->nip, 'Missing Break Return Employee', 'Production', '6:47 AM'],
+            [null, null, null, '12:17 PM'],
+            [null, null, null, '6:02 PM'],
+        ], '2026-11-19'),
+    );
+
+    $this->actingAs($admin)
+        ->post(route('admin.attendance.import'), [
+            'attendance_file' => $file,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->first_in->toBe('06:47:00')
+        ->first_out->toBe('12:17:00')
+        ->second_in->toBeNull()
+        ->second_out->toBe('18:02:00')
+        ->overtime_in->toBeNull()
+        ->overtime_out->toBeNull()
+        ->requires_review->toBeTrue();
+});
+
+test('attendance import remaps punches using the active special schedule', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $production = Department::factory()->create(['name' => 'Production']);
+    $generalWorker = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employee = Karyawan::factory()->create([
+        'nip' => 6096,
+        'nama' => 'Special Schedule Employee',
+        'department_id' => $production->id,
+        'jabatan_id' => $generalWorker->id,
+    ]);
+    $specialSchedule = SpecialWorkSchedule::factory()->create([
+        'name' => 'Jadwal Ramadan Uji',
+        'starts_on' => '2026-11-19',
+        'ends_on' => '2026-11-19',
+        'schedule_profile' => 'general',
+        'day_type' => 'sunday_thursday',
+        'shift' => 'day',
+        'check_in' => '09:00:00',
+        'check_out' => '16:00:00',
+        'check_out_day_offset' => 0,
+        'standard_work_hours' => 6,
+        'expected_punch_count' => 4,
+        'overtime_starts_at' => '17:00:00',
+        'overtime_ends_at' => '20:00:00',
+    ]);
+    $specialSchedule->breaks()->create([
+        'sequence' => 1,
+        'break_out' => '12:00',
+        'break_in' => '13:00',
+    ]);
+    $file = UploadedFile::fake()->createWithContent(
+        'special-schedule.xlsx',
+        attendanceImportWorkbook([
+            ['User ID', 'Name', 'Department', '19'],
+            [$employee->nip, 'Special Schedule Employee', 'Production', '8:55 AM'],
+            [null, null, null, '12:05 PM'],
+            [null, null, null, '1:05 PM'],
+            [null, null, null, '4:02 PM'],
+            [null, null, null, '5:10 PM'],
+            [null, null, null, '7:20 PM'],
+        ], '2026-11-19'),
+    );
+
+    $this->actingAs($admin)
+        ->post(route('admin.attendance.import'), [
+            'attendance_file' => $file,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->expected_check_in->toBe('09:00:00')
+        ->expected_check_out->toBe('16:00:00')
+        ->first_in->toBe('08:55:00')
+        ->first_out->toBe('12:05:00')
+        ->second_in->toBe('13:05:00')
+        ->second_out->toBe('16:02:00')
+        ->overtime_in->toBe('17:10:00')
+        ->overtime_out->toBe('19:20:00');
+});
+
+test('attendance import keeps a midday break punch out of second out and applies late night allowance rules', function () {
     $admin = User::factory()->create(['role' => 5]);
     $production = Department::factory()->create(['name' => 'Production']);
     $generalWorker = Jabatan::factory()->create(['name' => 'General Worker']);
@@ -516,8 +621,8 @@ test('attendance import applies general half-day and late night allowance rules'
         'half-day-and-late-night.xlsx',
         attendanceImportWorkbook([
             ['User ID', 'Name', 'Department', '19'],
-            [$halfDayEmployee->nip, 'Half Day Employee', 'Production', '7:45 AM'],
-            [null, null, null, '12:45 PM'],
+            [$halfDayEmployee->nip, 'Half Day Employee', 'Production', '7:38 AM'],
+            [null, null, null, '12:04 PM'],
             [$lateNightEmployee->nip, 'Late Night Employee', 'Production', '8:10 PM'],
             [null, null, null, '11:00 PM'],
             [null, null, null, '12:00 AM+'],
@@ -538,8 +643,10 @@ test('attendance import applies general half-day and late night allowance rules'
 
     expect($records[$halfDayEmployee->id])
         ->status->toBe('present')
+        ->first_out->toBe('12:04:00')
+        ->second_in->toBeNull()
+        ->second_out->toBeNull()
         ->worked_hours->toBe('4.0')
-        ->worked_days->toBe('0.5')
         ->late_minutes->toBe(0)
         ->late_penalty_hours->toBeNull()
         ->requires_review->toBeTrue()
@@ -627,7 +734,7 @@ test('attendance import marks an early break out as late for day and night shift
             [null, null, null, '12:30 PM'],
             [null, null, null, '5:00 PM'],
             [$nightEmployee->nip, 'Early Night Break Employee', 'Production', '8:00 PM'],
-            [null, null, null, '10:59 PM'],
+            [null, null, null, '11:29 PM'],
             [null, null, null, '11:30 PM'],
             [null, null, null, '5:00 AM+'],
         ], '2026-11-19'),
@@ -653,7 +760,7 @@ test('attendance import marks an early break out as late for day and night shift
 
     expect($records[$nightEmployee->id])
         ->shift->toBe('night')
-        ->first_out->toBe('22:59:00')
+        ->first_out->toBe('23:29:00')
         ->status->toBe('late')
         ->late_minutes->toBe(1)
         ->late_penalty_hours->toBe(1)

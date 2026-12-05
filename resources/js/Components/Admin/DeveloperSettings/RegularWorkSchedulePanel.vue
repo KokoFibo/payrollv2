@@ -199,7 +199,7 @@ function breakLabel(schedule) {
                         <div>
                             <h3 class="text-sm font-semibold text-slate-900 dark:text-white">Import jadwal reguler dari Excel</h3>
                             <p class="mt-1 max-w-3xl text-xs leading-5 text-slate-500 dark:text-slate-400">
-                                Isi tab Jadwal Reguler. Ulangi baris jadwal yang sama untuk menambahkan shift istirahat kedua, ketiga, dan seterusnya.
+                                Isi tab Jadwal Reguler pada pedoman yang diunduh. Ulangi baris jadwal yang sama untuk menambahkan shift istirahat kedua, ketiga, dan seterusnya.
                             </p>
                         </div>
                         <div class="flex flex-wrap gap-2">

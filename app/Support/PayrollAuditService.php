@@ -160,6 +160,7 @@ class PayrollAuditService
     public const VISIBILITY_FIELDS = [
         'admin_salary_limit' => 'Batas sensor gaji Admin',
         'attendance_tolerance_minutes' => 'Toleransi attendance',
+        'attendance_manual_hours_enabled' => 'Input jam attendance manual',
     ];
 
     /**

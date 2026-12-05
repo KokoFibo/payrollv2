@@ -8,10 +8,19 @@ use Illuminate\Database\Seeder;
 
 class NationalHolidaySeeder extends Seeder
 {
+    private const FIRST_SEED_DATE = '2026-10-01';
+
     public function run(): void
     {
+        $firstSeedDate = CarbonImmutable::parse(self::FIRST_SEED_DATE);
+
         foreach ($this->holidays() as $holiday) {
             $startsOn = CarbonImmutable::parse($holiday['starts_on']);
+
+            if ($startsOn->lt($firstSeedDate)) {
+                continue;
+            }
+
             $endsOn = CarbonImmutable::parse($holiday['ends_on'] ?? $holiday['starts_on']);
 
             NationalHoliday::query()->updateOrCreate(

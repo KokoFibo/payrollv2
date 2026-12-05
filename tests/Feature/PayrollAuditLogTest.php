@@ -156,6 +156,30 @@ test('super admin dashboard renders payroll audit logs', function () {
             ->where('auditLogs.data.0.changes.0.field', 'value'));
 });
 
+test('super admin dashboard shows attendance changes in the default audit category', function () {
+    $superAdmin = User::factory()->create(['role' => 7]);
+    $employee = Karyawan::factory()->create([
+        'nip' => '4002',
+        'nama' => 'Attendance Dashboard Audit',
+    ]);
+    $record = AttendanceRecord::factory()->for($employee)->create([
+        'attendance_date' => '2026-11-20',
+        'worked_hours' => 8,
+    ]);
+
+    $this->actingAs($superAdmin);
+    $record->update(['worked_hours' => 7.5]);
+
+    $this->get(route('admin.super-admin-dashboard.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('auditLogs.data', 1)
+            ->where('auditLogs.data.0.event_label', 'Attendance diubah')
+            ->where('auditLogs.data.0.subject_type', 'attendance_record')
+            ->where('auditLogs.data.0.employee_nip', '4002')
+            ->where('auditLogs.data.0.changes.0.field', 'worked_hours'));
+});
+
 test('administrators cannot access payroll audit logs on the super admin page', function () {
     $admin = User::factory()->create(['role' => 5]);
 
