@@ -31,6 +31,8 @@ class AttendanceLatenessCalculator
         ?CarbonImmutable $secondIn,
         ?CarbonImmutable $secondOut,
         bool $isHalfDay = false,
+        ?CarbonImmutable $overtimeIn = null,
+        ?CarbonImmutable $overtimeOut = null,
     ): array {
         if ($isHalfDay) {
             return [
@@ -47,11 +49,12 @@ class AttendanceLatenessCalculator
         }
 
         if ($schedule->profile === 'qc_aging' && ! $schedule->expectedCheckIn->isSaturday()) {
-            $attendanceCutoff = $schedule->shift === 'night'
+            $bandStartsAt = $schedule->shift === 'night'
                 ? $schedule->expectedCheckOut->startOfDay()->setTime(4, 0)
                 : $schedule->expectedCheckIn->startOfDay()->setTime(16, 0);
+            $hasOvertimePair = $overtimeIn !== null && $overtimeOut !== null;
 
-            if ($secondOut === null || ! $secondOut->lessThan($attendanceCutoff)) {
+            if ($secondOut === null || ($hasOvertimePair && ! $secondOut->lessThan($bandStartsAt))) {
                 return [
                     'tolerance_minutes' => $this->policySettings->toleranceMinutes(),
                     'first_in_minutes' => 0,
@@ -96,14 +99,7 @@ class AttendanceLatenessCalculator
             $secondIn,
             $toleranceMinutes,
         );
-        $secondOutEarlyMinutes = (
-            $schedule->profile === 'security'
-            || (
-                $schedule->profile === 'qc_aging'
-                && ! $schedule->expectedCheckIn->isSaturday()
-                && $schedule->shift === 'day'
-            )
-        )
+        $secondOutEarlyMinutes = $schedule->profile === 'security'
             ? 0
             : $this->checkoutEarlyMinutes(
                 $schedule->expectedCheckOut,

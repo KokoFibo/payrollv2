@@ -50,6 +50,7 @@ class SalaryAdjustmentHistoryService
         User $actor,
         string $reason,
         array $metadata = [],
+        string $source = 'periodic_adjustment',
     ): ?SalaryAdjustmentHistory {
         $newSalary = (int) ($employee->gaji_pokok ?? 0);
 
@@ -59,7 +60,7 @@ class SalaryAdjustmentHistoryService
 
         return SalaryAdjustmentHistory::query()->create([
             'karyawan_id' => $employee->id,
-            'source' => 'periodic_adjustment',
+            'source' => $source,
             'period_month' => now()->format('Y-m'),
             'old_base_salary' => $oldSalary,
             'new_base_salary' => $newSalary,

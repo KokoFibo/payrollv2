@@ -14,7 +14,7 @@ test('admin can download the attendance schedule guide', function () {
     $this->actingAs($admin)
         ->get(route('admin.attendance.schedule-guide.download'))
         ->assertOk()
-        ->assertDownload('Jadwal Kerja Regular Yifang - Final + Jam Kerja Maks.xlsx');
+        ->assertDownload('Jadwal Kerja Regular Yifang - Final + Jam Kerja Maks final.xlsx');
 });
 
 test('schedule guide workbook returns downloadable workbook content', function () {
@@ -25,12 +25,32 @@ test('schedule guide workbook returns downloadable workbook content', function (
 
     expect($archive->open($path))->toBeTrue();
     $hasScheduleSheet = $archive->locateName('xl/worksheets/sheet1.xml') !== false;
-    $hasRulesSheet = $archive->locateName('xl/worksheets/sheet2.xml') !== false;
+    $hasRegularSheet = $archive->locateName('xl/worksheets/sheet2.xml') !== false;
+    $hasRamadanSheet = $archive->locateName('xl/worksheets/sheet3.xml') !== false;
+    $hasRulesSheet = $archive->locateName('xl/worksheets/sheet4.xml') !== false;
+    $ramadanSheetXml = (string) $archive->getFromName('xl/worksheets/sheet3.xml');
     $archive->close();
+    $regularRows = app(SpecialWorkScheduleWorkbookReader::class)
+        ->read($path, 'Jadwal Reguler');
     unlink($path);
 
     expect($hasScheduleSheet)->toBeTrue()
-        ->and($hasRulesSheet)->toBeTrue();
+        ->and($hasRegularSheet)->toBeTrue()
+        ->and($hasRamadanSheet)->toBeTrue()
+        ->and($hasRulesSheet)->toBeTrue()
+        ->and($ramadanSheetXml)->toContain(
+            'Nama Periode',
+            'Tanggal Mulai',
+            'Urutan Istirahat',
+            'Keluar Istirahat',
+            'Masuk Istirahat',
+            'Jam Lembur Mulai',
+            'Jam Lembur Selesai',
+        )
+        ->and($regularRows)->toHaveCount(33)
+        ->and($regularRows[0]['schedule_profile'])->toBe('Produksi / Umum')
+        ->and($regularRows[0]['break_out'])->toBe('11:00')
+        ->and($regularRows[0]['break_in'])->toBe('12:00');
 });
 
 test('attendance page renders schedule rules and stored special schedules', function () {
@@ -50,11 +70,19 @@ test('attendance page renders schedule rules and stored special schedules', func
             ->where('specialWorkSchedules.0.name', 'Ramadan 2027')
             ->has('scheduleGuide.profiles', 3)
             ->has('scheduleGuide.requirements', 7)
+            ->where('scheduleGuide.requirements.0.title', 'Jadwal reguler dan shift istirahat')
+            ->where('scheduleGuide.requirements.1.items.5.value', 'Jam kerja sementara')
+            ->where('scheduleGuide.requirements.5.title', 'Shift malam, Minggu, dan hari libur nasional')
             ->where('scheduleGuide.profiles.0.key', 'general')
             ->has('scheduleGuide.profiles.0.days', 3)
             ->has('scheduleGuide.profiles.0.days.0.shifts', 2)
             ->where('scheduleGuide.profiles.0.days.0.shifts.0.time', '08:00 - 17:00')
             ->where('scheduleGuide.profiles.0.days.0.shifts.0.standard_hours', 8)
+            ->where('scheduleGuide.profiles.0.days.0.shifts.1.break', 'Istirahat 1: 23:30 - 00:00; Istirahat 2: 23:30 - 00:30; Istirahat 3: 00:00 - 01:00')
+            ->has('scheduleGuide.profiles.1.days', 2)
+            ->where('scheduleGuide.profiles.1.days.0.label', 'Minggu - Jumat')
+            ->where('scheduleGuide.profiles.1.days.0.shifts.0.break', 'Tidak ada istirahat')
+            ->where('scheduleGuide.profiles.2.days.2.shifts.1.time', '20:00 - 03:00 (+1 hari)')
             ->where('scheduleGuide.downloadAvailable', true));
 });
 
@@ -142,6 +170,53 @@ test('developer imports new schedules and updates matching schedules without del
     $this->assertDatabaseCount('special_work_schedules', 3);
 });
 
+test('ramadan import accepts the canonical workbook break columns', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    $file = UploadedFile::fake()->createWithContent(
+        'jadwal-ramadan-format-baku.xlsx',
+        specialScheduleWorkbook([
+            [
+                'Ramadan Baku 2027',
+                '2027-02-10',
+                '2027-03-10',
+                'Produksi / Umum',
+                'Minggu - Kamis',
+                'Shift pagi',
+                '08:00',
+                '17:00',
+                0,
+                8,
+                4,
+                '',
+                'Format baku',
+                1,
+                '11:30',
+                '12:30',
+                '',
+                '',
+            ],
+        ]),
+    );
+
+    $this->actingAs($developer)
+        ->post(route('admin.developer-settings.special-work-schedules.import'), [
+            'schedule_file' => $file,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $schedule = SpecialWorkSchedule::query()
+        ->with('breaks')
+        ->where('name', 'Ramadan Baku 2027')
+        ->firstOrFail();
+
+    expect($schedule->standard_work_hours)->toBe('8.0')
+        ->and($schedule->breaks)->toHaveCount(1);
+    expect($schedule->breaks->first())
+        ->break_out->toBe('11:30:00')
+        ->break_in->toBe('12:30:00');
+});
+
 test('non admins cannot download or import the schedule guide', function () {
     $nonAdmin = User::factory()->create(['role' => 4]);
     $admin = User::factory()->create(['role' => 5]);
@@ -173,6 +248,11 @@ function specialScheduleWorkbook(array $rows): string
         'Jumlah Punch',
         'Company',
         'Catatan',
+        'Urutan Istirahat',
+        'Keluar Istirahat',
+        'Masuk Istirahat',
+        'Jam Lembur Mulai',
+        'Jam Lembur Selesai',
     ];
     $sheetRows = [
         specialScheduleWorkbookRow(1, ['JADWAL PERUBAHAN / RAMADAN']),

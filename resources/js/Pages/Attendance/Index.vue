@@ -22,6 +22,7 @@ const props = defineProps({
     specialWorkSchedules: { type: Array, required: true },
     scheduleGuide: { type: Object, required: true },
     dateInfo: { type: Object, required: true },
+    manualHoursEnabled: { type: Boolean, required: true },
 });
 
 const confirm = useConfirm();
@@ -48,6 +49,8 @@ const notesVisible = ref(false);
 const detailDialogVisible = ref(false);
 const detailLoading = ref(false);
 const detailData = ref(null);
+const manualHoursDialogVisible = ref(false);
+const manualHoursRecord = ref(null);
 const aiPrompt = ref("");
 const aiResult = ref(null);
 const aiToken = ref("");
@@ -170,6 +173,13 @@ const inlineForm = useForm({
     second_out: "",
     overtime_in: "",
     overtime_out: "",
+});
+const manualHoursForm = useForm({
+    worked_hours: 0,
+    overtime_hours: 0,
+    holiday_worked_hours: 0,
+    holiday_overtime_hours: 0,
+    night_shift_allowance: 0,
 });
 
 watch(
@@ -328,6 +338,53 @@ function openEdit(record) {
     form.overtime_hours = record.overtime_hours;
     form.notes = record.notes || "";
     dialogVisible.value = true;
+}
+
+function openManualHours(record) {
+    manualHoursRecord.value = record;
+    manualHoursForm.clearErrors();
+    manualHoursForm.worked_hours = Number(record.worked_hours ?? 0);
+    manualHoursForm.overtime_hours = Number(record.overtime_hours ?? 0);
+    manualHoursForm.holiday_worked_hours = Number(record.holiday_worked_hours ?? 0);
+    manualHoursForm.holiday_overtime_hours = Number(record.holiday_overtime_hours ?? 0);
+    manualHoursForm.night_shift_allowance = Number(record.night_shift_allowance ?? 0);
+    manualHoursDialogVisible.value = true;
+}
+
+function confirmManualHoursSave() {
+    const record = manualHoursRecord.value;
+
+    if (!record) {
+        return;
+    }
+
+    confirm.require({
+        message: `Simpan nilai jam manual untuk ${record.employee.name} tanggal ${formatDate(record.attendance_date)}? Nilai yang sudah ada akan langsung diganti.`,
+        header: "Simpan jam manual?",
+        icon: "pi pi-exclamation-triangle",
+        rejectLabel: "Batal",
+        acceptLabel: "Ya, simpan",
+        rejectClass: "p-button-secondary p-button-outlined",
+        acceptClass: "p-button-danger",
+        accept: saveManualHours,
+    });
+}
+
+function saveManualHours() {
+    const record = manualHoursRecord.value;
+
+    if (!record) {
+        return;
+    }
+
+    manualHoursForm.put(route("admin.attendance.manual-hours.update", record.id), {
+        preserveScroll: true,
+        onSuccess: () => {
+            manualHoursDialogVisible.value = false;
+            manualHoursRecord.value = null;
+            manualHoursForm.reset();
+        },
+    });
 }
 
 function startInlineEdit(record) {
@@ -801,16 +858,21 @@ async function runAnomalyScan() {
         const endDate = anomalyScanForm.scope === "active"
             ? filters.date
             : anomalyScanForm.end_date;
-        const response = await fetch(route("admin.attendance.anomalies", {
-            start_date: startDate,
-            end_date: endDate,
-            short_work_minutes: anomalyScanForm.short_work_minutes,
-            long_work_minutes: anomalyScanForm.long_work_minutes,
-            overtime_threshold_hours: anomalyScanForm.overtime_threshold_hours,
-        }), {
+        const response = await fetch(route("admin.attendance.anomalies"), {
+            method: "POST",
             headers: {
                 Accept: "application/json",
+                "Content-Type": "application/json",
+                "X-Requested-With": "XMLHttpRequest",
+                "X-XSRF-TOKEN": xsrfToken(),
             },
+            body: JSON.stringify({
+                start_date: startDate,
+                end_date: endDate,
+                short_work_minutes: anomalyScanForm.short_work_minutes,
+                long_work_minutes: anomalyScanForm.long_work_minutes,
+                overtime_threshold_hours: anomalyScanForm.overtime_threshold_hours,
+            }),
         });
         const payload = await response.json();
 
@@ -1642,6 +1704,17 @@ function statusSeverity(status) {
                                             @click="deleteReview(record)"
                                         />
                                         <Button
+                                            v-if="manualHoursEnabled && record.manual_hours_editable"
+                                            icon="pi pi-stopwatch"
+                                            size="small"
+                                            text
+                                            rounded
+                                            severity="warn"
+                                            aria-label="Isi jam manual"
+                                            title="Isi jam manual"
+                                            @click="openManualHours(record)"
+                                        />
+                                        <Button
                                             v-if="record.has_attendance"
                                             icon="pi pi-eye"
                                             size="small"
@@ -1927,6 +2000,17 @@ function statusSeverity(status) {
                                     class="flex flex-wrap items-center justify-end gap-1 rounded-lg bg-white px-1 py-1 dark:bg-slate-900"
                                 >
                                     <Button
+                                        v-if="manualHoursEnabled && data.manual_hours_editable"
+                                        icon="pi pi-stopwatch"
+                                        size="small"
+                                        text
+                                        rounded
+                                        severity="warn"
+                                        aria-label="Isi jam manual"
+                                        title="Isi jam manual"
+                                        @click="openManualHours(data)"
+                                    />
+                                    <Button
                                         v-if="data.has_attendance"
                                         icon="pi pi-eye"
                                         size="small"
@@ -2081,6 +2165,52 @@ function statusSeverity(status) {
             </div>
         </Dialog>
 
+        <Dialog
+            v-model:visible="manualHoursDialogVisible"
+            header="Isi jam manual"
+            modal
+            class="attendance-responsive-dialog w-full max-w-2xl"
+        >
+            <form class="space-y-5" @submit.prevent="confirmManualHoursSave">
+                <div class="rounded-xl border border-amber-200 bg-amber-50/80 p-4 dark:border-amber-500/30 dark:bg-amber-500/10">
+                    <p class="font-semibold text-slate-900 dark:text-white">{{ manualHoursRecord?.employee.name }}</p>
+                    <p class="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                        NIP {{ manualHoursRecord?.employee.nip }} · {{ formatDate(manualHoursRecord?.attendance_date) }}
+                    </p>
+                    <p class="mt-3 text-xs leading-5 text-amber-900 dark:text-amber-100">
+                        Nilai yang disimpan akan langsung menggantikan hasil perhitungan attendance untuk tanggal ini.
+                    </p>
+                </div>
+
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <FormField label="Jam kerja" :error="manualHoursForm.errors.worked_hours" required>
+                        <InputNumber v-model="manualHoursForm.worked_hours" :min="0" :max="24" :min-fraction-digits="0" :max-fraction-digits="1" class="w-full" input-class="w-full" />
+                    </FormField>
+                    <FormField label="Jam lembur" :error="manualHoursForm.errors.overtime_hours" required>
+                        <InputNumber v-model="manualHoursForm.overtime_hours" :min="0" :max="24" :min-fraction-digits="0" :max-fraction-digits="1" class="w-full" input-class="w-full" />
+                    </FormField>
+                    <FormField label="Jam kerja libur" :error="manualHoursForm.errors.holiday_worked_hours" required>
+                        <InputNumber v-model="manualHoursForm.holiday_worked_hours" :min="0" :max="24" :min-fraction-digits="0" :max-fraction-digits="1" class="w-full" input-class="w-full" />
+                    </FormField>
+                    <FormField label="Jam lembur libur" :error="manualHoursForm.errors.holiday_overtime_hours" required>
+                        <InputNumber v-model="manualHoursForm.holiday_overtime_hours" :min="0" :max="24" :min-fraction-digits="0" :max-fraction-digits="1" class="w-full" input-class="w-full" />
+                    </FormField>
+                    <FormField label="Shift malam (jam)" :error="manualHoursForm.errors.night_shift_allowance" required class="sm:col-span-2">
+                        <InputNumber v-model="manualHoursForm.night_shift_allowance" :min="0" :max="24" :min-fraction-digits="0" :max-fraction-digits="1" class="w-full" input-class="w-full" />
+                    </FormField>
+                </div>
+
+                <Message severity="warn" :closable="false">
+                    Perubahan manual tidak menghitung ulang data punch. Konfirmasi nilai sebelum menyimpan.
+                </Message>
+
+                <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                    <Button type="button" label="Batal" severity="secondary" text class="w-full sm:w-auto" @click="manualHoursDialogVisible = false" />
+                    <Button type="submit" label="Simpan jam" icon="pi pi-check" severity="warn" class="w-full sm:w-auto" :loading="manualHoursForm.processing" />
+                </div>
+            </form>
+        </Dialog>
+
         <Dialog v-model:visible="dialogVisible" :header="editingRecord ? 'Edit absensi' : 'Tambah absensi'" modal class="attendance-responsive-dialog w-full max-w-xl">
             <form class="space-y-4" @submit.prevent="save">
                 <FormField label="Karyawan" :error="form.errors.karyawan_id" required>
@@ -2128,8 +2258,8 @@ function statusSeverity(status) {
                             Pedoman lengkap jadwal reguler dan periode khusus
                         </p>
                         <p class="mt-1 max-w-3xl text-xs leading-5 text-slate-500 dark:text-slate-400">
-                            File Excel memuat tab Jadwal Reguler, Jadwal Ramadan, dan Ketentuan. Perubahan reguler dan
-                            Ramadan dikelola terpisah oleh developer agar riwayat jadwal tetap terdokumentasi.
+                            File Excel memuat tab Jadwal Kerja, Jadwal Reguler, Jadwal Ramadan, dan Ketentuan.
+                            Jadwal reguler dan periode khusus memakai format penulisan yang sama.
                         </p>
                     </div>
                     <Button
@@ -2658,7 +2788,7 @@ function statusSeverity(status) {
         >
             <div class="space-y-5">
                 <div class="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
-                    Scan memakai jadwal aktif saat ini, termasuk jadwal reguler, pengecualian kalender, hari libur, dan jadwal khusus seperti Ramadan.
+                    Temuan Critical atau Warning otomatis ditandai Perlu review. Scan memakai jadwal aktif saat ini, termasuk jadwal reguler, pengecualian kalender, hari libur, dan jadwal khusus seperti Ramadan.
                 </div>
 
                 <form class="space-y-4" @submit.prevent="runAnomalyScan">

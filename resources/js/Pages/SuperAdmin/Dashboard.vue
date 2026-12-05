@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from "vue";
 import { Head, useForm } from "@inertiajs/vue3";
+import { useConfirm } from "primevue/useconfirm";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 import PayrollAuditPanel from "@/Components/Admin/SuperAdmin/PayrollAuditPanel.vue";
@@ -14,10 +15,15 @@ const props = defineProps({
     auditEventOptions: { type: Array, required: true },
     auditCategoryOptions: { type: Array, required: true },
     mutationLocked: { type: Boolean, required: true },
+    attendanceManualHoursEnabled: { type: Boolean, required: true },
 });
 
+const confirm = useConfirm();
 const exporting = ref(null);
 const lockForm = useForm({ locked: props.mutationLocked });
+const manualHoursForm = useForm({
+    attendance_manual_hours_enabled: props.attendanceManualHoursEnabled,
+});
 
 const issueCount = computed(
     () => props.readiness.missingDirectorate + props.readiness.missingDepartment + props.readiness.missingSalary,
@@ -63,6 +69,31 @@ function updateLock(locked) {
         onError: () => {
             lockForm.locked = props.mutationLocked;
         },
+    });
+}
+
+function updateManualHoursSetting(enabled) {
+    manualHoursForm.attendance_manual_hours_enabled = enabled;
+    manualHoursForm.put(route("admin.super-admin-dashboard.attendance-manual-hours.update"), {
+        preserveScroll: true,
+        onError: () => {
+            manualHoursForm.attendance_manual_hours_enabled = props.attendanceManualHoursEnabled;
+        },
+    });
+}
+
+function confirmManualHoursSetting(enabled) {
+    confirm.require({
+        message: enabled
+            ? "Tombol isi jam manual akan tampil pada halaman attendance dan dapat digunakan untuk mengganti nilai jam kerja, lembur, serta shift malam."
+            : "Tombol isi jam manual akan disembunyikan dari seluruh pengguna attendance.",
+        header: enabled ? "Aktifkan input jam manual?" : "Sembunyikan input jam manual?",
+        icon: enabled ? "pi pi-shield" : "pi pi-eye-slash",
+        rejectLabel: "Batal",
+        acceptLabel: enabled ? "Ya, aktifkan" : "Ya, sembunyikan",
+        rejectClass: "p-button-secondary p-button-outlined",
+        acceptClass: enabled ? "p-button-danger" : "p-button-secondary",
+        accept: () => updateManualHoursSetting(enabled),
     });
 }
 
@@ -116,6 +147,46 @@ function updateLock(locked) {
                             />
                             <Tag :severity="lockForm.locked ? 'danger' : 'success'">
                                 {{ lockForm.processing ? "MENYIMPAN" : (lockForm.locked ? "LOCKED" : "UNLOCKED") }}
+                            </Tag>
+                        </div>
+                    </div>
+                </template>
+            </Card>
+
+            <Card
+                class="border"
+                :class="manualHoursForm.attendance_manual_hours_enabled
+                    ? 'border-amber-300 bg-amber-50/60 dark:border-amber-500/30 dark:bg-amber-500/5'
+                    : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'"
+            >
+                <template #content>
+                    <div class="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+                        <div class="flex items-start gap-4">
+                            <span
+                                class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"
+                                :class="manualHoursForm.attendance_manual_hours_enabled
+                                    ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
+                                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'"
+                            >
+                                <i class="pi pi-stopwatch text-xl" />
+                            </span>
+                            <div>
+                                <h2 class="text-lg font-bold text-slate-950 dark:text-white">Input jam manual attendance</h2>
+                                <p class="mt-1 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">
+                                    Secara default tombol input manual selalu disembunyikan. Jika diaktifkan, tombol akan tampil pada aksi attendance untuk mengisi jam kerja, lembur, kerja libur, lembur libur, dan shift malam secara langsung.
+                                </p>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-3">
+                            <ToggleSwitch
+                                :model-value="manualHoursForm.attendance_manual_hours_enabled"
+                                :disabled="manualHoursForm.processing"
+                                @update:model-value="confirmManualHoursSetting"
+                            />
+                            <Tag :severity="manualHoursForm.attendance_manual_hours_enabled ? 'warn' : 'secondary'">
+                                {{ manualHoursForm.processing
+                                    ? "MENYIMPAN"
+                                    : (manualHoursForm.attendance_manual_hours_enabled ? "TERSEDIA" : "DISEMBUNYIKAN") }}
                             </Tag>
                         </div>
                     </div>

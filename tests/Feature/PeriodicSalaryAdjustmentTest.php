@@ -166,6 +166,114 @@ test('periodic salary list can be exported as excel', function () {
         ->assertDownload();
 });
 
+test('periodic bulk increment can be undone as one operation', function () {
+    $this->travelTo('2026-12-15');
+    $admin = User::factory()->create(['role' => 6]);
+    $department = Department::factory()->create(['name' => 'Production']);
+    $employee = periodicAdjustmentEmployee(['department_id' => $department->id]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.employees.salary-adjustments.periodic.increment'), [
+            'periodic_tenure' => 3,
+            'periodic_search' => '',
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $history = SalaryAdjustmentHistory::query()
+        ->where('source', 'periodic_adjustment')
+        ->firstOrFail();
+    $operationId = $history->raw_data['operation_id'];
+
+    $this->actingAs($admin)
+        ->post(route('admin.employees.salary-adjustments.periodic.undo'), [
+            'operation_id' => $operationId,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect($employee->refresh()->gaji_pokok)->toBe(2_250_000)
+        ->and($history->refresh()->raw_data['undone_at'])->not->toBeNull()
+        ->and(SalaryAdjustmentHistory::query()
+            ->where('source', 'periodic_undo')
+            ->where('karyawan_id', $employee->id)
+            ->exists())->toBeTrue();
+});
+
+test('periodic undo is rejected without partial changes when salary changed afterward', function () {
+    $this->travelTo('2026-12-15');
+    $admin = User::factory()->create(['role' => 6]);
+    $department = Department::factory()->create(['name' => 'Production']);
+    $first = periodicAdjustmentEmployee([
+        'nip' => 970101,
+        'department_id' => $department->id,
+    ]);
+    $second = periodicAdjustmentEmployee([
+        'nip' => 970102,
+        'department_id' => $department->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.employees.salary-adjustments.periodic.increment'), [
+            'periodic_tenure' => 3,
+            'periodic_search' => '',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $history = SalaryAdjustmentHistory::query()
+        ->where('source', 'periodic_adjustment')
+        ->firstOrFail();
+    $operationId = $history->raw_data['operation_id'];
+    $second->update(['gaji_pokok' => 2_500_000]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.employees.salary-adjustments.periodic.undo'), [
+            'operation_id' => $operationId,
+        ])
+        ->assertSessionHasErrors('undo');
+
+    expect($first->refresh()->gaji_pokok)->toBe(2_350_000)
+        ->and($second->refresh()->gaji_pokok)->toBe(2_500_000)
+        ->and(SalaryAdjustmentHistory::query()->where('source', 'periodic_undo')->count())->toBe(0);
+});
+
+test('periodic undo expires after seven days', function () {
+    $this->travelTo('2026-12-15 10:00:00');
+    $admin = User::factory()->create(['role' => 6]);
+    $department = Department::factory()->create(['name' => 'Production']);
+    $employee = periodicAdjustmentEmployee(['department_id' => $department->id]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.employees.salary-adjustments.periodic.increment'), [
+            'periodic_tenure' => 3,
+            'periodic_search' => '',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $history = SalaryAdjustmentHistory::query()
+        ->where('source', 'periodic_adjustment')
+        ->firstOrFail();
+    $operationId = $history->raw_data['operation_id'];
+
+    $this->travelTo('2026-12-22 10:00:00');
+
+    $this->actingAs($admin)
+        ->post(route('admin.employees.salary-adjustments.periodic.undo'), [
+            'operation_id' => $operationId,
+        ])
+        ->assertSessionHasErrors('undo');
+
+    expect($employee->refresh()->gaji_pokok)->toBe(2_350_000);
+
+    $this->withoutVite();
+    $this->actingAs($admin)
+        ->get(route('admin.employees.salary-adjustments.index', ['tab' => 'periodic']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('periodicOperations', 0)
+            ->where('histories.data.0.undo_status', 'Undo kedaluwarsa'));
+});
+
 test('periodic salary routes are forbidden for admin', function () {
     $admin = User::factory()->create(['role' => 5]);
 

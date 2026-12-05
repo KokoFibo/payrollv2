@@ -8,6 +8,7 @@ use App\Models\Directorate;
 use App\Models\Jabatan;
 use App\Models\Karyawan;
 use App\Models\NationalHoliday;
+use App\Models\RegularWorkSchedule;
 use App\Models\SpecialWorkSchedule;
 use App\Models\User;
 use App\Support\Attendance\AttendanceScheduleResolver;
@@ -15,6 +16,7 @@ use App\Support\Attendance\CalendarOverrideResolver;
 use App\Support\Attendance\NationalHolidayResolver;
 use App\Support\Attendance\SpecialWorkScheduleResolver;
 use Carbon\CarbonImmutable;
+use Inertia\Testing\AssertableInertia as Assert;
 
 test('admin can create update and delete national holidays', function () {
     $admin = User::factory()->create(['role' => 5]);
@@ -51,6 +53,76 @@ test('admin can create update and delete national holidays', function () {
         ->assertRedirect();
 
     $this->assertModelMissing($holiday);
+});
+
+test('national holidays are listed by start date ascending', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    NationalHoliday::factory()->create([
+        'name' => 'Libur Maret',
+        'starts_on' => '2027-03-01',
+        'ends_on' => '2027-03-01',
+        'year' => 2027,
+        'total_days' => 1,
+    ]);
+    NationalHoliday::factory()->create([
+        'name' => 'Libur Januari',
+        'starts_on' => '2027-01-01',
+        'ends_on' => '2027-01-01',
+        'year' => 2027,
+        'total_days' => 1,
+    ]);
+
+    $this->withoutVite();
+
+    $this->actingAs($admin)
+        ->get(route('admin.holidays.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('HolidayIndex')
+            ->has('holidays', 2)
+            ->where('holidays.0.starts_on', '2027-01-01')
+            ->where('holidays.1.starts_on', '2027-03-01'));
+});
+
+test('regular work schedule breaks match the final yifang workbook', function () {
+    $expected = [
+        'general:sunday_thursday:day' => ['11:00-12:00', '11:30-12:30', '12:00-13:00'],
+        'general:sunday_thursday:night' => ['23:30-00:00', '23:30-00:30', '00:00-01:00'],
+        'general:friday:day' => ['11:30-13:00'],
+        'general:friday:night' => ['23:00-00:00', '23:30-00:30', '00:00-01:00'],
+        'general:saturday:day' => ['11:00-12:00', '11:30-12:30', '12:00-13:00'],
+        'general:saturday:night' => ['20:30-21:30', '21:00-22:00'],
+        'security:sunday_thursday:day' => [],
+        'security:sunday_thursday:night' => [],
+        'security:friday:day' => [],
+        'security:friday:night' => [],
+        'security:saturday:day' => [],
+        'security:saturday:night' => [],
+        'qc_aging:sunday_thursday:day' => ['11:00-12:00', '12:00-13:00'],
+        'qc_aging:sunday_thursday:night' => ['23:00-00:00', '00:00-01:00'],
+        'qc_aging:friday:day' => ['10:00-11:30', '11:30-13:00'],
+        'qc_aging:friday:night' => ['23:00-00:00', '00:00-01:00'],
+        'qc_aging:saturday:day' => ['11:00-12:00', '12:00-13:00'],
+        'qc_aging:saturday:night' => ['23:00-00:00', '00:00-01:00'],
+    ];
+
+    $actual = RegularWorkSchedule::query()
+        ->with('breaks')
+        ->where('name', 'Jadwal Reguler Yifang')
+        ->get()
+        ->mapWithKeys(fn (RegularWorkSchedule $schedule): array => [
+            implode(':', [$schedule->schedule_profile, $schedule->day_type, $schedule->shift]) => $schedule->breaks
+                ->sortBy('sequence')
+                ->map(fn ($break): string => substr((string) $break->break_out, 0, 5)
+                    .'-'.substr((string) $break->break_in, 0, 5))
+                ->values()
+                ->all(),
+        ])
+        ->all();
+    ksort($actual);
+    ksort($expected);
+
+    expect($actual)->toBe($expected);
 });
 
 test('adding a one-day national holiday recalculates attendance into holiday fields', function () {

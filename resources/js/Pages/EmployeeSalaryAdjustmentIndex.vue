@@ -17,6 +17,7 @@ const props = defineProps({
     periodicFilters: { type: Object, required: true },
     periodicOptions: { type: Object, required: true },
     periodicMeta: { type: Object, required: true },
+    periodicOperations: { type: Array, required: true },
     canAdjustMinimumSalary: { type: Boolean, default: false },
 });
 
@@ -120,6 +121,26 @@ function sourceSeverity(source) {
         employee_edit: "secondary",
         periodic_adjustment: "success",
     }[source] || "secondary";
+}
+
+function undoStatusSeverity(status) {
+    return {
+        "Undo tersedia": "success",
+        "Sudah di-undo": "info",
+        "Undo kedaluwarsa": "danger",
+        "Hasil Undo": "secondary",
+    }[status] || "secondary";
+}
+
+function formatDateTime(value) {
+    if (!value) {
+        return "-";
+    }
+
+    return new Intl.DateTimeFormat("id-ID", {
+        dateStyle: "medium",
+        timeStyle: "short",
+    }).format(new Date(value));
 }
 
 function switchTab(tab) {
@@ -235,6 +256,14 @@ function switchTab(tab) {
                                 </p>
                             </template>
                         </Column>
+                        <Column header="Undo" style="min-width: 170px">
+                            <template #body="{ data }">
+                                <Tag :severity="undoStatusSeverity(data.undo_status)">{{ data.undo_status }}</Tag>
+                                <p v-if="data.undo_expires_at" class="mt-1 text-[11px] text-slate-400">
+                                    s.d. {{ formatDateTime(data.undo_expires_at) }}
+                                </p>
+                            </template>
+                        </Column>
                         <Column header="Periode" style="min-width: 100px">
                             <template #body="{ data }">{{ data.period_month || "-" }}</template>
                         </Column>
@@ -320,6 +349,7 @@ function switchTab(tab) {
                 :filters="periodicFilters"
                 :options="periodicOptions"
                 :meta="periodicMeta"
+                :operations="periodicOperations"
                 :can-adjust-minimum-salary="canAdjustMinimumSalary"
             />
         </div>

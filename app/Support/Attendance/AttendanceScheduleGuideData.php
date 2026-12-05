@@ -6,6 +6,7 @@ class AttendanceScheduleGuideData
 {
     public function __construct(
         private ?RegularWorkScheduleResolver $regularWorkScheduleResolver = null,
+        private ?AttendancePolicySettings $policySettings = null,
     ) {}
 
     /**
@@ -105,11 +106,49 @@ class AttendanceScheduleGuideData
                 'label' => (string) ($profile['label'] ?? $profileKey),
                 'review_required' => (bool) ($profile['requires_review'] ?? false),
                 'notice' => $profile['review_note'] ?? null,
-                'days' => $profileDays,
+                'days' => $this->mergeEquivalentDays($profileKey, $profileDays),
             ];
         }
 
         return $result;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $days
+     * @return list<array<string, mixed>>
+     */
+    private function mergeEquivalentDays(string $profile, array $days): array
+    {
+        if ($profile !== 'security') {
+            return $days;
+        }
+
+        $weekday = collect($days)->firstWhere('key', 'sunday_thursday');
+        $friday = collect($days)->firstWhere('key', 'friday');
+
+        if ($weekday === null || $friday === null || $weekday['shifts'] !== $friday['shifts']) {
+            return $days;
+        }
+
+        $merged = [];
+
+        foreach ($days as $day) {
+            if ($day['key'] === 'sunday_thursday') {
+                $merged[] = [
+                    ...$day,
+                    'key' => 'sunday_friday',
+                    'label' => 'Minggu - Jumat',
+                ];
+
+                continue;
+            }
+
+            if ($day['key'] !== 'friday') {
+                $merged[] = $day;
+            }
+        }
+
+        return $merged;
     }
 
     /**
@@ -120,96 +159,149 @@ class AttendanceScheduleGuideData
      */
     public function requirements(): array
     {
-        $tolerance = (int) config('attendance.tolerance_minutes', 3);
+        $tolerance = $this->policySettings?->toleranceMinutes()
+            ?? (int) config('attendance.tolerance_minutes', 3);
+        $breakGrace = (int) config('attendance.break_window_grace_minutes', 45);
+        $profiles = $this->profiles();
 
         return [
             [
-                'title' => 'Jam kerja dan istirahat',
-                'items' => [
-                    [
-                        'title' => 'Dasar jam kerja reguler',
-                        'value' => 'Jam kerja maksimal',
-                        'description' => 'Semua profile dan hari memakai jam kerja maksimal jadwal sebagai dasar. Keterlambatan dan pulang awal dipotong setelahnya.',
-                    ],
-                    [
-                        'title' => 'Hari kerja normal',
-                        'value' => 'Maksimal 8 jam',
-                        'description' => 'Berlaku Minggu-Kamis untuk Produksi/Umum, Security, dan QC Aging sesuai detail shift.',
-                    ],
-                    [
-                        'title' => 'Hari Jumat',
-                        'value' => '7,5 jam',
-                        'description' => 'Produksi/Umum shift pagi memiliki jam reguler 7,5 jam. QC Aging tetap 8 jam.',
-                    ],
-                    [
-                        'title' => 'Hari Sabtu',
-                        'value' => '6 jam',
-                        'description' => 'Produksi/Umum dan Security memakai aturan Sabtu. QC Aging tetap 8 jam.',
-                    ],
-                    [
-                        'title' => 'Waktu istirahat',
-                        'value' => 'Sesuai shift',
-                        'description' => 'Jam istirahat setiap profile, hari, dan shift dirinci pada pilihan Jadwal Reguler.',
-                    ],
-                    [
-                        'title' => 'Shift istirahat',
-                        'value' => 'Ditentukan first out',
-                        'description' => 'Setiap nomor istirahat adalah shift karyawan yang berbeda, bukan pilihan dua kali istirahat dalam satu hari. First out punch menentukan shift istirahat yang dipakai.',
-                    ],
-                    [
-                        'title' => 'Masuk lebih awal',
-                        'value' => 'Tidak menambah lembur',
-                        'description' => 'Waktu sebelum jam masuk reguler tidak otomatis dihitung sebagai jam kerja atau lembur.',
-                    ],
-                ],
-            ],
-            [
-                'title' => 'Ketentuan per profile',
+                'title' => 'Jadwal reguler dan shift istirahat',
                 'items' => [
                     [
                         'title' => 'Produksi / Umum',
                         'value' => '4 punch',
-                        'description' => 'Punch masuk, keluar istirahat, masuk istirahat, dan keluar akhir shift. Shift malam dapat melewati tengah malam.',
+                        'description' => $this->profileScheduleSummary($profiles, 'general'),
                     ],
                     [
                         'title' => 'Security',
                         'value' => '2 punch',
-                        'description' => 'Minggu-Jumat memakai shift 12 jam dengan 8 jam reguler. Sabtu memakai 6 jam reguler.',
+                        'description' => $this->profileScheduleSummary($profiles, 'security'),
                     ],
                     [
-                        'title' => 'Security checkout awal',
-                        'value' => 'Tanpa bonus malam',
-                        'description' => 'Checkout sebelum jadwal pulang tetap dihitung sebagai jam kerja penuh, tetapi tidak mendapatkan allowance shift malam.',
+                        'title' => 'QC Aging',
+                        'value' => '4 punch',
+                        'description' => $this->profileScheduleSummary($profiles, 'qc_aging'),
                     ],
                     [
-                        'title' => 'QC Aging Minggu-Jumat',
-                        'value' => '08:00-17:00 / 20:00-05:00',
-                        'description' => 'Jam reguler 8 jam. Keterlambatan masuk dan kembali dari istirahat diperhitungkan.',
+                        'title' => 'Pilihan shift istirahat',
+                        'value' => 'Satu shift per hari',
+                        'description' => 'Beberapa waktu istirahat pada jadwal adalah pilihan shift istirahat yang berbeda. Karyawan memakai satu pasangan first out dan second in, bukan menjalani semua pilihan istirahat.',
                     ],
                     [
-                        'title' => 'QC Aging Sabtu',
-                        'value' => '08:00-15:00 / 17:00-00:00',
-                        'description' => 'Jam reguler 6 jam. Keterlambatan dan pulang awal diperhitungkan.',
+                        'title' => 'Toleransi jendela istirahat',
+                        'value' => $breakGrace.' menit',
+                        'description' => 'Punch dalam rentang '.$breakGrace.' menit sebelum atau sesudah jendela istirahat masih dapat dipetakan sebagai first out atau second in.',
+                    ],
+                    [
+                        'title' => 'Jadwal khusus',
+                        'value' => 'Menggantikan jadwal reguler',
+                        'description' => 'Ramadan atau jadwal khusus lain mengganti jam kerja, jam istirahat, batas lembur, dan standar jam kerja selama tanggal periode aktif.',
                     ],
                 ],
             ],
             [
-                'title' => 'Keterlambatan',
+                'title' => 'Pemetaan punch berdasarkan jadwal',
                 'items' => [
                     [
-                        'title' => 'Toleransi masuk',
+                        'title' => 'First in',
+                        'value' => 'Punch masuk',
+                        'description' => 'Punch efektif paling awal dipakai sebagai jam masuk. Waktu datang lebih awal tidak otomatis menjadi lembur.',
+                    ],
+                    [
+                        'title' => 'First out',
+                        'value' => 'Keluar istirahat',
+                        'description' => 'Punch dipilih dari area shift istirahat yang paling sesuai. Punch di jendela istirahat tidak boleh dipakai sebagai second out.',
+                    ],
+                    [
+                        'title' => 'Second in',
+                        'value' => 'Kembali dari istirahat',
+                        'description' => 'Punch dipilih setelah first out dan dipasangkan dengan shift istirahat yang sama.',
+                    ],
+                    [
+                        'title' => 'Second out',
+                        'value' => 'Pulang reguler',
+                        'description' => 'Punch dipilih dari waktu yang paling dekat dengan jam pulang reguler setelah area istirahat, bukan sekadar urutan punch berikutnya.',
+                    ],
+                    [
+                        'title' => 'Overtime in dan out',
+                        'value' => 'Setelah jam reguler',
+                        'description' => 'Punch setelah second out dipetakan sebagai pasangan overtime. Pasangan yang tidak lengkap menandai record untuk review.',
+                    ],
+                    [
+                        'title' => 'Hanya dua punch sampai istirahat',
+                        'value' => 'Jam kerja sementara',
+                        'description' => 'Jika punch berhenti pada area istirahat, first in dan first out tetap disimpan. Jam kerja dihitung dari selisih keduanya dan dibulatkan ke bawah per 30 menit, tanpa keterlambatan, lalu record wajib review.',
+                    ],
+                    [
+                        'title' => 'Pemetaan ambigu',
+                        'value' => 'Wajib review',
+                        'description' => 'Punch yang tidak dapat ditempatkan pada jadwal atau tidak memiliki pasangan yang jelas tidak dipaksakan ke slot lain.',
+                    ],
+                ],
+            ],
+            [
+                'title' => 'Keterlambatan dan pembulatan',
+                'items' => [
+                    [
+                        'title' => 'Toleransi masuk dan kembali istirahat',
                         'value' => $tolerance.' menit',
-                        'description' => 'Masuk dalam batas toleransi masih dianggap tepat waktu.',
+                        'description' => 'Masuk atau kembali istirahat dalam batas toleransi dianggap tepat waktu.',
                     ],
                     [
-                        'title' => 'Potongan keterlambatan',
-                        'value' => 'Dibulatkan per jam',
-                        'description' => 'Total menit terlambat dibulatkan ke atas menjadi jam penuh, lalu dikurangkan dari jam kerja.',
+                        'title' => 'Komponen keterlambatan',
+                        'value' => 'Empat pemeriksaan',
+                        'description' => 'Sistem menjumlahkan keterlambatan masuk, keluar istirahat lebih awal, kembali istirahat terlambat, dan pulang lebih awal untuk profile yang berlaku.',
                     ],
                     [
-                        'title' => 'QC Aging',
-                        'value' => 'Berdasarkan second out',
-                        'description' => 'Minggu-Jumat: denda keterlambatan hanya berlaku jika second out sebelum 16:00. Sabtu tetap menghitung denda keterlambatan dan pulang awal.',
+                        'title' => 'Pembulatan denda',
+                        'value' => 'Ke atas per jam',
+                        'description' => 'Total menit keterlambatan dibulatkan ke atas menjadi jam penuh. Contoh 61 menit dipotong 2 jam dari jam kerja.',
+                    ],
+                    [
+                        'title' => 'Setengah hari',
+                        'value' => 'Tanpa keterlambatan',
+                        'description' => 'Setengah hari yang diisi secara eksplisit melalui edit memakai selisih jam masuk dan pulang, maksimal setengah standar kerja, tanpa penalti keterlambatan.',
+                    ],
+                    [
+                        'title' => 'QC Aging tanpa second out',
+                        'value' => 'Wajib review',
+                        'description' => 'Second out pada QC Aging Minggu-Jumat wajib tersedia. Jika kosong, record tetap disimpan sebagai review dan tidak boleh dianggap selesai.',
+                    ],
+                    [
+                        'title' => 'Security pulang lebih awal',
+                        'value' => 'Bukan keterlambatan',
+                        'description' => 'Pulang lebih awal Security tidak menambah menit keterlambatan, tetapi tetap mempengaruhi syarat bonus shift malam.',
+                    ],
+                ],
+            ],
+            [
+                'title' => 'Perhitungan jam kerja',
+                'items' => [
+                    [
+                        'title' => 'Produksi / Umum',
+                        'value' => 'Batas maksimal jadwal',
+                        'description' => 'Jam kerja reguler memakai batas maksimal jadwal sebelum dikurangi jam penalti keterlambatan.',
+                    ],
+                    [
+                        'title' => 'Security',
+                        'value' => 'Batas maksimal shift',
+                        'description' => 'Jam kerja reguler mengikuti batas maksimal shift setelah checkout tersedia. Kelebihan setelah jam pulang dihitung lembur.',
+                    ],
+                    [
+                        'title' => 'QC Aging shift pagi sebelum 16:00',
+                        'value' => 'Jam aktual',
+                        'description' => 'Jika second out sebelum 16:00, jam kerja dihitung dari first in sampai second out dikurangi jam istirahat, lalu dibulatkan ke bawah per 30 menit.',
+                    ],
+                    [
+                        'title' => 'QC Aging selain kondisi khusus',
+                        'value' => 'Batas maksimal jadwal',
+                        'description' => 'Jam kerja reguler mengikuti standar jadwal. Overtime dihitung terpisah sesuai aturan QC Aging.',
+                    ],
+                    [
+                        'title' => 'Punch wajib tidak lengkap',
+                        'value' => 'Review',
+                        'description' => 'Produksi/Umum dan QC Aging wajib memiliki first in, first out, second in, dan second out. Security wajib memiliki punch masuk dan keluar.',
                     ],
                 ],
             ],
@@ -217,29 +309,29 @@ class AttendanceScheduleGuideData
                 'title' => 'Perhitungan lembur',
                 'items' => [
                     [
-                        'title' => 'Lembur umum',
-                        'value' => 'Per 30 menit',
-                        'description' => 'Kelebihan waktu setelah jadwal pulang dibulatkan ke bawah setiap 30 menit.',
+                        'title' => 'Pembulatan lembur',
+                        'value' => 'Ke bawah per 30 menit',
+                        'description' => 'Durasi lembur hanya mengambil slot 30 menit yang lengkap. Kelebihan 29 menit tidak menambah lembur.',
                     ],
                     [
-                        'title' => 'QC Aging Minggu-Jumat',
-                        'value' => 'Second out 16:00-16:29',
-                        'description' => 'Jam kerja 8 jam dan OT dikurangi 1 jam. Second out 16:30 atau lebih memakai 8 jam kerja tanpa pengurangan OT.',
+                        'title' => 'Produksi / Umum',
+                        'value' => 'Setelah batas lembur',
+                        'description' => 'Lembur dimulai dari batas yang lebih akhir antara jam pulang dan overtime start. Second out yang melewati batas juga menghasilkan lembur.',
                     ],
                     [
-                        'title' => 'QC Aging overtime normal',
-                        'value' => 'Pagi 18:00 / Malam 05:00',
-                        'description' => 'OT pagi dengan pasangan mulai 18:00. Shift malam mengikuti OT in yang dibulatkan ke slot 30 menit berikutnya, misalnya 05:56 menjadi 06:00. Tanpa pasangan OT, shift malam mulai 05:00.',
+                        'title' => 'QC Aging shift pagi',
+                        'value' => '17:00 / 18:00',
+                        'description' => 'Tanpa pasangan overtime, lembur dihitung mulai 17:00. Dengan pasangan overtime, perhitungan dimulai 18:00.',
                     ],
                     [
-                        'title' => 'QC Aging Minggu-Jumat malam',
-                        'value' => 'Second out 04:00-04:29',
-                        'description' => 'Jam kerja 8 jam dan OT dikurangi 1 jam. Second out 04:30 atau lebih memakai 8 jam kerja tanpa pengurangan OT. Denda berlaku jika second out sebelum 04:00. Bonus malam tidak diberikan jika pulang sebelum 05:00.',
+                        'title' => 'QC Aging shift malam',
+                        'value' => '05:00 dan slot 30 menit',
+                        'description' => 'Tanpa pasangan overtime, lembur dimulai 05:00. Dengan pasangan, overtime in dibulatkan ke slot 30 menit berikutnya berdasarkan toleransi.',
                     ],
                     [
-                        'title' => 'QC Aging Sabtu',
-                        'value' => 'Pagi 15:00 / Malam 00:00',
-                        'description' => 'Overtime Sabtu dimulai setelah jadwal pulang, baik dengan maupun tanpa pasangan OT.',
+                        'title' => 'QC Aging band khusus',
+                        'value' => '16:00-16:29 / 04:00-04:29',
+                        'description' => 'Jika pasangan overtime tersedia, lembur dikurangi 1 jam pada band ini. Second out 16:30 atau 04:30 dan seterusnya tidak mengurangi lembur.',
                     ],
                     [
                         'title' => 'Security Sabtu malam',
@@ -247,73 +339,117 @@ class AttendanceScheduleGuideData
                         'description' => 'Lembur sebelum pukul 05:00 dikali dua. Setelah 05:00 dihitung satu kali.',
                     ],
                     [
-                        'title' => 'Contoh Security Sabtu malam',
-                        'value' => '17:00-06:29',
-                        'description' => 'Menghasilkan 6 jam kerja reguler dan 11 jam lembur: 5 x 2 + 1 x 1.',
+                        'title' => 'Pasangan overtime tidak lengkap',
+                        'value' => 'Wajib review',
+                        'description' => 'Overtime in tanpa overtime out atau sebaliknya tidak dianggap final.',
                     ],
                 ],
             ],
             [
-                'title' => 'Punch dan review',
+                'title' => 'Shift malam, Minggu, dan hari libur nasional',
                 'items' => [
                     [
-                        'title' => 'Punch tidak lengkap',
-                        'value' => 'Wajib review',
-                        'description' => 'First in, first out, second in, dan second out wajib untuk Produksi/Umum dan QC Aging. Security hanya wajib memiliki punch masuk dan punch keluar.',
+                        'title' => 'Bonus shift malam',
+                        'value' => '1 jam',
+                        'description' => 'Bonus diberikan satu jam untuk shift malam yang memenuhi syarat. Bonus tidak dikali dua pada hari libur.',
                     ],
                     [
-                        'title' => 'Punch berulang',
+                        'title' => 'Keterlambatan menghapus bonus',
+                        'value' => 'Semua profile',
+                        'description' => 'Semua shift malam kehilangan bonus jika terdapat keterlambatan.',
+                    ],
+                    [
+                        'title' => 'Security checkout malam',
+                        'value' => '05:00 / 00:00',
+                        'description' => 'Minggu-Jumat wajib checkout minimal 05:00. Sabtu wajib checkout minimal 00:00. Pulang sebelum batas menghapus bonus tetapi tidak menjadi keterlambatan.',
+                    ],
+                    [
+                        'title' => 'QC Aging checkout malam',
+                        'value' => 'Sesuai jadwal',
+                        'description' => 'Checkout sebelum jam pulang menghapus bonus shift malam.',
+                    ],
+                    [
+                        'title' => 'Minggu',
+                        'value' => 'Hari libur berbayar',
+                        'description' => 'Minggu otomatis menggunakan perhitungan libur dan jadwal tipe hari Minggu-Kamis.',
+                    ],
+                    [
+                        'title' => 'Hari libur nasional',
+                        'value' => 'Jam kerja dan lembur x2',
+                        'description' => 'Hasil dasar jam kerja dan lembur dikali dua, lalu dipindahkan ke field kerja libur dan lembur libur.',
+                    ],
+                    [
+                        'title' => 'Penalti pada hari libur',
+                        'value' => 'Dikali dua',
+                        'description' => 'Satu jam penalti mengurangi dua jam kerja libur.',
+                    ],
+                    [
+                        'title' => 'Pengecualian perusahaan',
+                        'value' => 'Mengikuti kalender',
+                        'description' => 'Kalender perusahaan dapat menentukan hari libur tetap dibayar sebagai libur atau diperlakukan sebagai hari kerja biasa.',
+                    ],
+                ],
+            ],
+            [
+                'title' => 'Review, jadwal Ramadan, dan perubahan data',
+                'items' => [
+                    [
+                        'title' => 'Punch duplikat',
                         'value' => 'Tidak otomatis review',
-                        'description' => 'Punch yang berulang dalam waktu berdekatan disimpan sekali; admin tetap dapat memeriksa hasilnya.',
+                        'description' => 'Punch berulang dalam jendela waktu dekat disimpan satu kali. Punch tambahan yang tidak terpakai tetap dicatat sebagai ignored punch.',
+                    ],
+                    [
+                        'title' => 'Scan anomaly',
+                        'value' => 'Warning atau critical menjadi review',
+                        'description' => 'Temuan severity warning atau critical dari scan anomaly otomatis menandai attendance sebagai perlu review.',
                     ],
                     [
                         'title' => 'Penyelesaian review',
                         'value' => 'Tandai benar',
-                        'description' => 'Setelah data dikoreksi, admin menandai review selesai dan sistem menyimpan nama serta waktu pemeriksaan.',
-                    ],
-                ],
-            ],
-            [
-                'title' => 'Hari libur dan jadwal khusus',
-                'items' => [
-                    [
-                        'title' => 'Hari libur',
-                        'value' => 'Jam kerja x2',
-                        'description' => 'Jam kerja dan lembur pada hari libur atau Minggu dikali dua, kecuali pengecualian perusahaan menentukan lain.',
+                        'description' => 'Setelah data dikoreksi, admin menandai review selesai dan sistem menyimpan nama, waktu, serta catatan review.',
                     ],
                     [
-                        'title' => 'Prioritas jadwal',
+                        'title' => 'Prioritas jadwal khusus',
                         'value' => 'Paling spesifik',
-                        'description' => 'Jadwal khusus per company/department, profile, tipe hari, shift, dan tanggal terbaru diprioritaskan.',
+                        'description' => 'Scope organisasi, profile, tipe hari, shift, dan tanggal mulai terbaru menentukan jadwal khusus yang dipakai.',
                     ],
                     [
-                        'title' => 'QC Aging',
-                        'value' => 'Tidak otomatis review',
-                        'description' => 'QC Aging hanya masuk review jika punch atau pasangan OT tidak lengkap.',
-                    ],
-                ],
-            ],
-            [
-                'title' => 'Perubahan jadwal Ramadan',
-                'items' => [
-                    [
-                        'title' => 'Tempat input',
-                        'value' => 'Tab Jadwal Ramadan',
-                        'description' => 'Isi tab Jadwal Ramadan. Jadwal reguler dikelola pada tab dan fitur Developer Settings yang terpisah.',
+                        'title' => 'Perubahan jadwal Ramadan',
+                        'value' => 'Hitung ulang',
+                        'description' => 'Membuat, mengubah, menghapus, atau mengimpor jadwal Ramadan akan menghitung ulang attendance pada periode terdampak.',
                     ],
                     [
                         'title' => 'Upload dari aplikasi',
                         'value' => 'Developer Settings',
-                        'description' => 'Upload dilakukan di Developer Settings > Jadwal Kerja agar jadwal reguler dan jadwal khusus tetap terpusat.',
-                    ],
-                    [
-                        'title' => 'Jadwal lain',
-                        'value' => 'Tetap tersimpan',
-                        'description' => 'Import hanya menambah atau memperbarui baris dengan kunci yang sama dan tidak menghapus jadwal lain.',
+                        'description' => 'Gunakan Developer Settings > Jadwal Kerja. Import memperbarui jadwal dengan kunci yang sama dan tidak menghapus jadwal lain.',
                     ],
                 ],
             ],
         ];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $profiles
+     */
+    private function profileScheduleSummary(array $profiles, string $profileKey): string
+    {
+        $profile = collect($profiles)->firstWhere('key', $profileKey);
+
+        if (! is_array($profile)) {
+            return 'Jadwal belum tersedia.';
+        }
+
+        $parts = [];
+
+        foreach ($profile['days'] ?? [] as $day) {
+            foreach ($day['shifts'] ?? [] as $shift) {
+                $parts[] = $day['label'].' '.$shift['label'].': '
+                    .$shift['time'].', '.$shift['standard_hours'].' jam reguler, '
+                    .$shift['break'].'.';
+            }
+        }
+
+        return implode(' ', $parts);
     }
 
     /**

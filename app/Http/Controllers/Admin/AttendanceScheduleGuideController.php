@@ -12,9 +12,14 @@ use Illuminate\Support\Facades\Gate;
 
 class AttendanceScheduleGuideController extends Controller
 {
-    public const TemplateFilename = 'Jadwal Kerja Regular Yifang - Final + Jam Kerja Maks.xlsx';
+    public const TemplateFilename = 'Jadwal Kerja Regular Yifang - Final + Jam Kerja Maks final.xlsx';
 
-    public const TemplateAsset = 'attendance-schedule-guide.xlsx.b64';
+    public const TemplateAssets = [
+        'attendance-schedule-guide-v2.part01.b64',
+        'attendance-schedule-guide-v2.part02.b64',
+        'attendance-schedule-guide-v2.part03.b64',
+        'attendance-schedule-guide-v2.part04.b64',
+    ];
 
     public function download(): Response
     {
@@ -76,19 +81,32 @@ class AttendanceScheduleGuideController extends Controller
 
     public static function templatePath(): string
     {
-        return resource_path('templates/attendance/'.self::TemplateAsset);
+        return resource_path('templates/attendance');
     }
 
     public static function templateAvailable(): bool
     {
-        return is_file(self::templatePath());
+        foreach (self::TemplateAssets as $asset) {
+            if (! is_file(self::templatePath().DIRECTORY_SEPARATOR.$asset)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public static function templateContents(): string
     {
-        $path = self::templatePath();
-        abort_unless(is_file($path), 404, 'Template pedoman jadwal belum tersedia.');
-        $contents = base64_decode((string) file_get_contents($path), true);
+        abort_unless(self::templateAvailable(), 404, 'Template pedoman jadwal belum tersedia.');
+        $encoded = '';
+
+        foreach (self::TemplateAssets as $asset) {
+            $encoded .= trim((string) file_get_contents(
+                self::templatePath().DIRECTORY_SEPARATOR.$asset,
+            ));
+        }
+
+        $contents = base64_decode($encoded, true);
         abort_unless(is_string($contents), 404, 'Template pedoman jadwal tidak valid.');
 
         return $contents;

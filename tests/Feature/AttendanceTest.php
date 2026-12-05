@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\PayrollMethod;
+use App\Models\AdminVisibilitySetting;
 use App\Models\AttendanceRecord;
 use App\Models\CalendarOverride;
 use App\Models\Company;
@@ -9,6 +10,7 @@ use App\Models\Directorate;
 use App\Models\Jabatan;
 use App\Models\Karyawan;
 use App\Models\NationalHoliday;
+use App\Models\PayrollAuditLog;
 use App\Models\RegularWorkSchedule;
 use App\Models\User;
 use App\Support\Attendance\AttendanceScheduleResolver;
@@ -37,6 +39,8 @@ test('admin can view attendance records and statistics', function () {
             ->has('records.data', 1)
             ->where('records.per_page', 5)
             ->where('records.data.0.employee.name', 'Attendance Employee')
+            ->where('records.data.0.manual_hours_editable', true)
+            ->where('manualHoursEnabled', false)
             ->where('filters.perPage', 5)
             ->where('filters.date', today()->toDateString())
             ->where('stats.present', 1)
@@ -129,6 +133,158 @@ test('attendance forbids non admin roles', function () {
     $user = User::factory()->create(['role' => 4]);
 
     $this->actingAs($user)->get('/admin/attendance')->assertForbidden();
+});
+
+test('attendance exposes manual hours only when enabled', function (bool $enabled) {
+    $admin = User::factory()->create(['role' => 5]);
+    AdminVisibilitySetting::factory()->create([
+        'id' => 1,
+        'attendance_manual_hours_enabled' => $enabled,
+    ]);
+
+    $this->withoutVite();
+
+    $this->actingAs($admin)
+        ->get(route('admin.attendance.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('manualHoursEnabled', $enabled));
+})->with([
+    'hidden by default' => [false],
+    'enabled by privileged setting' => [true],
+]);
+
+test('admin can manually update attendance hour fields when enabled', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    AdminVisibilitySetting::factory()->create([
+        'id' => 1,
+        'attendance_manual_hours_enabled' => true,
+    ]);
+    $employee = Karyawan::factory()->create([
+        'nip' => 880001,
+        'nama' => 'Manual Hours Employee',
+    ]);
+    $record = AttendanceRecord::factory()->for($employee)->create([
+        'attendance_date' => '2026-11-20',
+        'worked_hours' => 8,
+        'overtime_hours' => 1,
+        'holiday_worked_hours' => 0,
+        'holiday_overtime_hours' => 0,
+        'night_shift_allowance' => 0,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.manual-hours.update', $record), [
+            'worked_hours' => 7.5,
+            'overtime_hours' => 2.5,
+            'holiday_worked_hours' => 3,
+            'holiday_overtime_hours' => 1.5,
+            'night_shift_allowance' => 4,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect($record->refresh())
+        ->worked_hours->toBe('7.5')
+        ->overtime_hours->toBe('2.5')
+        ->holiday_worked_hours->toBe('3.0')
+        ->holiday_overtime_hours->toBe('1.5')
+        ->night_shift_allowance->toBe('4.0')
+        ->recorded_by->toBe($admin->id);
+
+    $auditLog = PayrollAuditLog::query()->firstOrFail();
+    expect($auditLog)
+        ->event_type->toBe('attendance_updated')
+        ->subject_type->toBe('attendance_record')
+        ->employee_nip->toBe('880001')
+        ->employee_name->toBe('Manual Hours Employee');
+    expect(collect($auditLog->changes)->pluck('field')->all())
+        ->toContain(
+            'worked_hours',
+            'overtime_hours',
+            'holiday_worked_hours',
+            'holiday_overtime_hours',
+            'night_shift_allowance',
+        );
+    expect($auditLog->metadata)->toMatchArray([
+        'route' => 'admin.attendance.manual-hours.update',
+        'method' => 'PUT',
+    ]);
+});
+
+test('manual attendance hours are forbidden when the feature is disabled', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    AdminVisibilitySetting::factory()->create([
+        'id' => 1,
+        'attendance_manual_hours_enabled' => false,
+    ]);
+    $record = AttendanceRecord::factory()->create([
+        'attendance_date' => '2026-11-20',
+        'worked_hours' => 8,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.manual-hours.update', $record), [
+            'worked_hours' => 6,
+            'overtime_hours' => 1,
+            'holiday_worked_hours' => 0,
+            'holiday_overtime_hours' => 0,
+            'night_shift_allowance' => 0,
+        ])
+        ->assertForbidden();
+
+    expect($record->refresh()->worked_hours)->toBe('8.0');
+});
+
+test('manual attendance hours reject users without payroll management access', function () {
+    $manager = User::factory()->create(['role' => 4]);
+    AdminVisibilitySetting::factory()->create([
+        'id' => 1,
+        'attendance_manual_hours_enabled' => true,
+    ]);
+    $record = AttendanceRecord::factory()->create([
+        'attendance_date' => '2026-11-20',
+        'worked_hours' => 8,
+    ]);
+
+    $this->actingAs($manager)
+        ->put(route('admin.attendance.manual-hours.update', $record), [
+            'worked_hours' => 6,
+            'overtime_hours' => 1,
+            'holiday_worked_hours' => 0,
+            'holiday_overtime_hours' => 0,
+            'night_shift_allowance' => 0,
+        ])
+        ->assertForbidden();
+
+    expect($record->refresh()->worked_hours)->toBe('8.0');
+});
+
+test('manual attendance hours reject invalid hour values', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    AdminVisibilitySetting::factory()->create([
+        'id' => 1,
+        'attendance_manual_hours_enabled' => true,
+    ]);
+    $record = AttendanceRecord::factory()->create([
+        'attendance_date' => '2026-11-20',
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.manual-hours.update', $record), [
+            'worked_hours' => 25,
+            'overtime_hours' => -1,
+            'holiday_worked_hours' => null,
+            'holiday_overtime_hours' => 'invalid',
+            'night_shift_allowance' => 25,
+        ])
+        ->assertSessionHasErrors([
+            'worked_hours',
+            'overtime_hours',
+            'holiday_worked_hours',
+            'holiday_overtime_hours',
+            'night_shift_allowance',
+        ]);
 });
 
 test('attendance filters employees by organization and position', function () {
@@ -341,10 +497,10 @@ test('general employee with only entry and midday exit gets half-day hours and r
             'karyawan_id' => $employee->id,
             'attendance_date' => '2026-11-19',
             'status' => 'present',
-            'first_in' => '07:45',
+            'first_in' => '07:38',
             'first_out' => null,
             'second_in' => null,
-            'second_out' => '12:45',
+            'second_out' => '12:04',
             'overtime_in' => null,
             'overtime_out' => null,
         ])
@@ -397,10 +553,10 @@ test('qc aging counts lateness and actual work before second out sixteen', funct
     expect($record)
         ->schedule_profile->toBe('qc_aging')
         ->status->toBe('late')
-        ->worked_hours->toBe('2.5')
+        ->worked_hours->toBe('0.5')
         ->overtime_hours->toBe('0.0')
-        ->late_minutes->toBe(90)
-        ->late_penalty_hours->toBe(2)
+        ->late_minutes->toBe(240)
+        ->late_penalty_hours->toBe(4)
         ->early_leave_minutes->toBe(0);
 });
 
@@ -438,7 +594,7 @@ test('qc aging second out band keeps eight regular hours and subtracts one overt
         ->requires_review->toBeFalse();
 });
 
-test('qc aging ignores lateness when second out reaches sixteen', function () {
+test('qc aging counts checkout before seventeen as late without overtime', function () {
     $admin = User::factory()->create(['role' => 5]);
     $department = Department::factory()->create(['name' => 'Quality']);
     $jabatan = Jabatan::factory()->create(['name' => 'QC Aging']);
@@ -452,10 +608,10 @@ test('qc aging ignores lateness when second out reaches sixteen', function () {
             'karyawan_id' => $employee->id,
             'attendance_date' => '2026-11-19',
             'status' => 'present',
-            'first_in' => '09:00',
-            'first_out' => '11:30',
-            'second_in' => '12:30',
-            'second_out' => '16:31',
+            'first_in' => '08:00',
+            'first_out' => '11:00',
+            'second_in' => '12:00',
+            'second_out' => '16:29',
             'overtime_in' => null,
             'overtime_out' => null,
         ])
@@ -466,10 +622,11 @@ test('qc aging ignores lateness when second out reaches sixteen', function () {
         ->firstOrFail();
 
     expect($record)
-        ->status->toBe('present')
-        ->worked_hours->toBe('8.0')
-        ->late_minutes->toBe(0)
-        ->late_penalty_hours->toBeNull();
+        ->status->toBe('late')
+        ->worked_hours->toBe('7.0')
+        ->late_minutes->toBe(31)
+        ->late_penalty_hours->toBe(1)
+        ->requires_review->toBeFalse();
 });
 
 test('qc aging night second out band subtracts one overtime hour from rounded overtime start', function () {
@@ -508,6 +665,43 @@ test('qc aging night second out band subtracts one overtime hour from rounded ov
         ->night_shift_allowance->toBe('1.0');
 });
 
+test('qc aging night checkout before five is late without overtime', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Quality']);
+    $jabatan = Jabatan::factory()->create(['name' => 'QC Aging']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-19',
+            'status' => 'present',
+            'first_in' => '20:00',
+            'first_out' => '23:00',
+            'second_in' => '00:00',
+            'second_out' => '04:29',
+            'overtime_in' => null,
+            'overtime_out' => null,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->status->toBe('late')
+        ->worked_hours->toBe('7.0')
+        ->overtime_hours->toBe('0.0')
+        ->late_minutes->toBe(31)
+        ->late_penalty_hours->toBe(1)
+        ->night_shift_allowance->toBe('0.0')
+        ->requires_review->toBeFalse();
+});
+
 test('qc aging night second out before four is counted as lateness', function () {
     $admin = User::factory()->create(['role' => 5]);
     $department = Department::factory()->create(['name' => 'Quality']);
@@ -523,8 +717,8 @@ test('qc aging night second out before four is counted as lateness', function ()
             'attendance_date' => '2026-11-19',
             'status' => 'present',
             'first_in' => '20:10',
-            'first_out' => '23:30',
-            'second_in' => '00:30',
+            'first_out' => '23:00',
+            'second_in' => '00:00',
             'second_out' => '03:59',
             'overtime_in' => null,
             'overtime_out' => null,
@@ -557,7 +751,7 @@ test('qc aging saturday early checkout is counted as lateness', function (
         'department_id' => $department->id,
         'jabatan_id' => $jabatan->id,
     ]);
-    $firstIn = $expectedShift === 'night' ? '17:00' : '08:00';
+    $firstIn = $expectedShift === 'night' ? '20:00' : '08:00';
 
     $this->actingAs($admin)
         ->put(route('admin.attendance.update-inline'), [
@@ -588,7 +782,7 @@ test('qc aging saturday early checkout is counted as lateness', function (
         ->night_shift_allowance->toBe('0.0');
 })->with([
     'saturday day' => ['11:00', '12:00', '14:00', 'day'],
-    'saturday night' => ['20:30', '21:30', '23:00', 'night'],
+    'saturday night' => ['23:00', '00:00', '02:00', 'night'],
 ]);
 
 test('late night shift does not receive the extra one-hour allowance', function () {
@@ -606,7 +800,7 @@ test('late night shift does not receive the extra one-hour allowance', function 
             'attendance_date' => '2026-11-19',
             'status' => 'present',
             'first_in' => '20:10',
-            'first_out' => '23:00',
+            'first_out' => '23:30',
             'second_in' => '00:00',
             'second_out' => '05:00',
             'overtime_in' => null,
@@ -716,6 +910,42 @@ test('security saturday night weights overtime before and after five', function 
         ->worked_hours->toBe('6.0')
         ->overtime_hours->toBe('11.0')
         ->comparison_notes->toContain('lembur pukul 00:00-05:00 dikali 2, setelah 05:00 dikali 1.');
+});
+
+test('security night arrival lateness removes the night allowance', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Security']);
+    $jabatan = Jabatan::factory()->create(['name' => 'Security']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-19',
+            'status' => 'present',
+            'first_in' => '20:10',
+            'first_out' => null,
+            'second_in' => null,
+            'second_out' => '05:00',
+            'overtime_in' => null,
+            'overtime_out' => null,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->status->toBe('late')
+        ->late_minutes->toBe(10)
+        ->late_penalty_hours->toBe(1)
+        ->worked_hours->toBe('7.0')
+        ->night_shift_allowance->toBe('0.0')
+        ->comparison_notes->toContain('Allowance shift malam tidak diberikan karena ada keterlambatan.');
 });
 
 test('saturday regular work uses six hours before lateness is deducted separately from overtime', function () {

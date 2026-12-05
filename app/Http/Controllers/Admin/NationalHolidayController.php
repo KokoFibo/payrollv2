@@ -22,7 +22,7 @@ class NationalHolidayController extends Controller
         return Inertia::render('HolidayIndex', [
             'holidays' => NationalHoliday::query()
                 ->where('country_code', 'ID')
-                ->orderByDesc('starts_on')
+                ->orderBy('starts_on')
                 ->orderBy('name')
                 ->get()
                 ->map(fn (NationalHoliday $holiday): array => [

@@ -1,5 +1,8 @@
 <script setup>
 import { computed } from "vue";
+import Tooltip from "primevue/tooltip";
+
+const vTooltip = Tooltip;
 
 const props = defineProps({
     modelValue: { type: String, default: "" },
@@ -7,6 +10,8 @@ const props = defineProps({
     filterCount: { type: Number, default: 0 },
     expanded: { type: Boolean, default: false },
     panelId: { type: String, required: true },
+    clearTooltip: { type: String, default: "" },
+    filterTooltip: { type: String, default: "" },
 });
 
 const emit = defineEmits(["update:modelValue", "update:expanded", "search"]);
@@ -47,6 +52,7 @@ function toggleFilters() {
                 />
                 <Button
                     v-if="modelValue"
+                    v-tooltip.bottom="clearTooltip"
                     icon="pi pi-times"
                     text
                     rounded
@@ -58,6 +64,7 @@ function toggleFilters() {
             </div>
 
             <Button
+                v-tooltip.bottom="filterTooltip"
                 :label="filterLabel"
                 :icon="expanded ? 'pi pi-chevron-up' : 'pi pi-sliders-h'"
                 severity="secondary"

@@ -8,6 +8,8 @@ use Throwable;
 
 class AttendanceAnomalyScanner
 {
+    private const ReviewSeverities = ['critical', 'warning'];
+
     public function __construct(
         private AttendanceScheduleResolver $scheduleResolver,
         private AttendanceTimeCalculator $timeCalculator,
@@ -81,6 +83,34 @@ class AttendanceAnomalyScanner
         $affectedEmployeeIds = array_values(array_unique(
             array_column($results, 'employee_id'),
         ));
+        $reviewRecordIds = array_values(array_unique(array_column(
+            array_filter(
+                $results,
+                fn (array $result): bool => in_array(
+                    $result['severity'],
+                    self::ReviewSeverities,
+                    true,
+                ),
+            ),
+            'attendance_record_id',
+        )));
+
+        if ($reviewRecordIds !== []) {
+            AttendanceRecord::query()
+                ->whereIn('id', $reviewRecordIds)
+                ->update(['requires_review' => true]);
+
+            $results = array_map(
+                fn (array $result): array => in_array(
+                    $result['severity'],
+                    self::ReviewSeverities,
+                    true,
+                )
+                    ? [...$result, 'requires_review' => true]
+                    : $result,
+                $results,
+            );
+        }
 
         return [
             'period' => [

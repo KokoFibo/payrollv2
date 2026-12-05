@@ -9,6 +9,7 @@ use App\Models\SalaryAdjustmentHistory;
 use App\Support\Payroll\PayrollService;
 use App\Support\Payroll\PeriodicSalaryAdjustmentService;
 use App\Support\Payroll\SalaryAdjustmentImportService;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -75,6 +76,7 @@ class SalaryAdjustmentController extends Controller
                 ] : null,
                 'created_by' => $history->creator?->name,
                 'created_at' => $history->created_at?->toIso8601String(),
+                ...$this->undoStatus($history),
             ]);
         $batches = SalaryAdjustmentBatch::query()
             ->with('creator:id,name')
@@ -92,6 +94,51 @@ class SalaryAdjustmentController extends Controller
                 'created_by' => $batch->creator?->name,
                 'applied_at' => $batch->applied_at?->toIso8601String(),
             ]);
+        $operationRows = SalaryAdjustmentHistory::query()
+            ->where('source', 'periodic_adjustment')
+            ->whereNotNull('raw_data->operation_id')
+            ->whereNull('raw_data->undone_at')
+            ->where('created_at', '>', now()->subDays(PeriodicSalaryAdjustmentService::UNDO_TTL_DAYS))
+            ->selectRaw("JSON_UNQUOTE(JSON_EXTRACT(raw_data, '$.operation_id')) as operation_id")
+            ->selectRaw('COUNT(*) as changed_rows')
+            ->selectRaw('MAX(id) as latest_id')
+            ->selectRaw('MAX(created_at) as changed_at')
+            ->selectRaw('MIN(created_at) as operation_started_at')
+            ->groupBy('operation_id')
+            ->orderByDesc('changed_at')
+            ->limit(10)
+            ->get();
+        $operationHistories = SalaryAdjustmentHistory::query()
+            ->with('creator:id,name')
+            ->whereIn('id', $operationRows->pluck('latest_id'))
+            ->get()
+            ->keyBy('id');
+        $periodicOperations = $operationRows
+            ->map(function ($operation) use ($operationHistories): array {
+                /** @var SalaryAdjustmentHistory|null $latest */
+                $latest = $operationHistories->get((int) $operation->latest_id);
+                $action = (string) ($latest?->raw_data['action'] ?? '');
+                $undoExpiresAt = CarbonImmutable::parse($operation->operation_started_at)
+                    ->addDays(PeriodicSalaryAdjustmentService::UNDO_TTL_DAYS);
+
+                return [
+                    'operation_id' => (string) $operation->operation_id,
+                    'changed_rows' => (int) $operation->changed_rows,
+                    'changed_at' => $latest?->created_at?->toIso8601String(),
+                    'undo_expires_at' => $undoExpiresAt->toIso8601String(),
+                    'created_by' => $latest?->creator?->name,
+                    'reason' => $latest?->reason,
+                    'action' => $action,
+                    'action_label' => match ($action) {
+                        'increment_100k' => 'Kenaikan massal Rp100.000',
+                        'minimum_salary' => 'Penyesuaian gaji minimum',
+                        'individual_edit' => 'Edit gaji individual',
+                        default => 'Penyesuaian gaji',
+                    },
+                ];
+            })
+            ->values()
+            ->all();
         $periodicFilters = $periodicService->filtersFromRequest($request);
 
         return Inertia::render('EmployeeSalaryAdjustmentIndex', [
@@ -103,12 +150,50 @@ class SalaryAdjustmentController extends Controller
             'periodicFilters' => $periodicFilters,
             'periodicOptions' => $periodicService->options(),
             'periodicMeta' => $periodicService->meta($periodicFilters),
+            'periodicOperations' => $periodicOperations,
             'canAdjustMinimumSalary' => $request->user()->can('manage-periodic-minimum-salary'),
             'sources' => collect(SalaryAdjustmentHistory::SOURCES)
                 ->map(fn (string $label, string $value): array => compact('value', 'label'))
                 ->values()
                 ->all(),
         ]);
+    }
+
+    /**
+     * @return array{undo_status: string, undo_expires_at: string|null}
+     */
+    private function undoStatus(SalaryAdjustmentHistory $history): array
+    {
+        if ($history->source === 'periodic_undo') {
+            return [
+                'undo_status' => 'Hasil Undo',
+                'undo_expires_at' => null,
+            ];
+        }
+
+        if ($history->source !== 'periodic_adjustment') {
+            return [
+                'undo_status' => '-',
+                'undo_expires_at' => null,
+            ];
+        }
+
+        if (filled($history->raw_data['undone_at'] ?? null)) {
+            return [
+                'undo_status' => 'Sudah di-undo',
+                'undo_expires_at' => null,
+            ];
+        }
+
+        $expiresAt = CarbonImmutable::parse($history->created_at)
+            ->addDays(PeriodicSalaryAdjustmentService::UNDO_TTL_DAYS);
+
+        return [
+            'undo_status' => $expiresAt->lte(now())
+                ? 'Undo kedaluwarsa'
+                : 'Undo tersedia',
+            'undo_expires_at' => $expiresAt->toIso8601String(),
+        ];
     }
 
     public function store(

@@ -10,6 +10,7 @@ const props = defineProps({
     filters: { type: Object, required: true },
     options: { type: Object, required: true },
     meta: { type: Object, required: true },
+    operations: { type: Array, default: () => [] },
     canAdjustMinimumSalary: { type: Boolean, default: false },
 });
 
@@ -120,6 +121,23 @@ function exportRows() {
     );
 }
 
+function undoOperation(operation) {
+    confirm.require({
+        message: `Batalkan operasi "${operation.action_label}" untuk ${operation.changed_rows} karyawan?`,
+        header: "Undo penyesuaian gaji?",
+        icon: "pi pi-replay",
+        rejectLabel: "Batal",
+        acceptLabel: "Undo",
+        rejectClass: "p-button-secondary p-button-outlined",
+        acceptClass: "p-button-danger",
+        accept: () => router.post(
+            route("admin.employees.salary-adjustments.periodic.undo"),
+            { operation_id: operation.operation_id },
+            { preserveScroll: true },
+        ),
+    });
+}
+
 function openEdit(employee) {
     editingEmployee.value = employee;
     form.clearErrors();
@@ -163,6 +181,17 @@ function formatDate(value) {
 
     return `${day}/${month}/${year}`;
 }
+
+function formatDateTime(value) {
+    if (!value) {
+        return "-";
+    }
+
+    return new Intl.DateTimeFormat("id-ID", {
+        dateStyle: "medium",
+        timeStyle: "short",
+    }).format(new Date(value));
+}
 </script>
 
 <template>
@@ -178,6 +207,55 @@ function formatDate(value) {
                 Gaji rekomendasi: <span class="font-semibold">{{ money(meta.recommendation) }}</span>.
             </p>
         </div>
+
+        <Card
+            v-if="operations.length"
+            class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900"
+        >
+            <template #title>
+                <div class="px-1">
+                    <h2 class="text-base font-bold text-slate-950 dark:text-white">Operasi terakhir</h2>
+                    <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">
+                        Undo membatalkan seluruh karyawan dalam satu operasi. Undo ditolak jika gaji sudah diubah kembali setelah operasi.
+                    </p>
+                </div>
+            </template>
+            <template #content>
+                <DataTable :value="operations" size="small" scrollable>
+                    <Column header="Waktu" style="min-width: 170px">
+                        <template #body="{ data }">{{ formatDateTime(data.changed_at) }}</template>
+                    </Column>
+                    <Column header="Operasi" style="min-width: 210px">
+                        <template #body="{ data }">
+                            <p class="font-semibold text-slate-900 dark:text-white">{{ data.action_label }}</p>
+                            <p class="text-xs text-slate-500">{{ data.reason || "-" }}</p>
+                            <p class="mt-1 text-[11px] text-slate-400">
+                                Undo tersedia sampai {{ formatDateTime(data.undo_expires_at) }}
+                            </p>
+                        </template>
+                    </Column>
+                    <Column header="Karyawan" style="min-width: 100px">
+                        <template #body="{ data }">{{ data.changed_rows }}</template>
+                    </Column>
+                    <Column header="Dilakukan oleh" style="min-width: 150px">
+                        <template #body="{ data }">{{ data.created_by || "-" }}</template>
+                    </Column>
+                    <Column header="Aksi" style="width: 100px" align-frozen="right">
+                        <template #body="{ data }">
+                            <Button
+                                label="Undo"
+                                icon="pi pi-replay"
+                                size="small"
+                                severity="danger"
+                                outlined
+                                :disabled="!canMutate"
+                                @click="undoOperation(data)"
+                            />
+                        </template>
+                    </Column>
+                </DataTable>
+            </template>
+        </Card>
 
         <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
             <template #title>

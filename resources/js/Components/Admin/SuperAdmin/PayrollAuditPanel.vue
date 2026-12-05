@@ -89,7 +89,7 @@ function eventSeverity(eventType) {
                 <div>
                     <h2 class="text-base font-bold text-slate-950 dark:text-white">Audit perubahan</h2>
                     <p class="mt-1 max-w-3xl text-xs font-normal leading-5 text-slate-500 dark:text-slate-400">
-                        Jejak permanen perubahan gaji, payroll, bonus, potongan, dan dokumen.
+                        Jejak permanen perubahan gaji, payroll, attendance, bonus, potongan, dan dokumen.
                     </p>
                 </div>
                 <Tag severity="secondary">{{ logs.total.toLocaleString("id-ID") }} catatan</Tag>

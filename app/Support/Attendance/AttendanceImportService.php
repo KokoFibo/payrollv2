@@ -102,6 +102,8 @@ class AttendanceImportService
                 $slotPunches['second_in']['punched_at'] ?? null,
                 $slotPunches['second_out']['punched_at'] ?? null,
                 $timeSummary['is_half_day'],
+                $slotPunches['overtime_in']['punched_at'] ?? null,
+                $slotPunches['overtime_out']['punched_at'] ?? null,
             );
             $lateMinutes = $lateness['total_minutes'];
             $isLate = $lateness['is_late'];
@@ -493,47 +495,85 @@ class AttendanceImportService
             ];
         }
 
+        if ($schedule->profile === 'security') {
+            $breakWindowSlots = $this->breakWindowClockSlots($effectivePunches, $schedule);
+
+            if ($breakWindowSlots !== null) {
+                return $breakWindowSlots;
+            }
+
+            return $this->securityClockSlots(
+                array_slice($effectivePunches, 0, 6),
+                $schedule,
+            );
+        }
+
         $breakWindowSlots = $this->breakWindowClockSlots($effectivePunches, $schedule);
 
         if ($breakWindowSlots !== null) {
             return $breakWindowSlots;
         }
 
-        $punches = array_slice($effectivePunches, 0, 6);
-        $punchCount = count($punches);
+        return $this->rangeClockSlots($effectivePunches, $schedule);
+    }
+
+    /**
+     * @param  list<array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}>  $punches
+     * @return array{
+     *     first_in: array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}|null,
+     *     first_out: array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}|null,
+     *     second_in: array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}|null,
+     *     second_out: array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}|null,
+     *     overtime_in: array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}|null,
+     *     overtime_out: array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}|null
+     * }
+     */
+    private function rangeClockSlots(
+        array $punches,
+        AttendanceSchedule $schedule,
+    ): array {
+        $punches = array_values(array_slice($punches, 0, 6));
         $slots = [
             'first_in' => $punches[0] ?? null,
-            'first_out' => $punchCount >= 3 ? $punches[1] : null,
-            'second_in' => $punchCount >= 3 ? $punches[2] : null,
-            // Two punches represent entry and final exit; there is no lunch-out evidence.
-            'second_out' => $punchCount === 2 ? $punches[1] : null,
+            'first_out' => null,
+            'second_in' => null,
+            'second_out' => null,
             'overtime_in' => null,
             'overtime_out' => null,
         ];
 
-        if ($schedule->profile === 'security') {
-            return $this->securityClockSlots($punches, $schedule);
+        if ($slots['first_in'] === null) {
+            return $slots;
         }
 
-        $remainingPunches = array_slice($punches, 3);
+        $outsideBreak = [];
+        $breakAssigned = false;
 
-        if (count($remainingPunches) >= 3) {
-            $slots['second_out'] = $remainingPunches[0];
-            $slots['overtime_in'] = $remainingPunches[1];
-            $slots['overtime_out'] = $remainingPunches[2];
-        } elseif (count($remainingPunches) === 2) {
-            if ($remainingPunches[0]['punched_at']->greaterThan($schedule->expectedCheckOut)) {
-                $slots['overtime_in'] = $remainingPunches[0];
-                $slots['overtime_out'] = $remainingPunches[1];
-            } else {
-                $slots['second_out'] = $remainingPunches[0];
-                $slots['overtime_in'] = $remainingPunches[1];
+        foreach (array_slice($punches, 1) as $punch) {
+            if (
+                ! $breakAssigned
+                && $schedule->breakWindowStart !== null
+                && $schedule->breakWindowEnd !== null
+                && $this->isWithinBreakWindow(
+                    $punch['punched_at'],
+                    $schedule->breakWindowStart,
+                    $schedule->breakWindowEnd,
+                )
+            ) {
+                $slots['first_out'] = $punch;
+                $breakAssigned = true;
+
+                continue;
             }
-        } elseif (count($remainingPunches) === 1) {
-            $slots['second_out'] = $remainingPunches[0];
+
+            $outsideBreak[] = $punch;
         }
 
-        return $slots;
+        return $this->assignCheckoutAndOvertimeSlots(
+            $slots,
+            $outsideBreak,
+            $schedule,
+        );
     }
 
     /**
@@ -627,25 +667,83 @@ class AttendanceImportService
             'overtime_out' => null,
         ];
 
-        if (count($postBreakPunches) === 1) {
-            $slots['second_out'] = $postBreakPunches[0];
-        } elseif (count($postBreakPunches) === 2) {
-            if ($postBreakPunches[0]['punched_at']->greaterThan(
-                $schedule->expectedCheckOut,
-            )) {
-                $slots['overtime_in'] = $postBreakPunches[0];
-                $slots['overtime_out'] = $postBreakPunches[1];
-            } else {
-                $slots['second_out'] = $postBreakPunches[0];
-                $slots['overtime_in'] = $postBreakPunches[1];
-            }
-        } elseif (count($postBreakPunches) >= 3) {
-            $slots['second_out'] = $postBreakPunches[0];
-            $slots['overtime_in'] = $postBreakPunches[1];
-            $slots['overtime_out'] = $postBreakPunches[2];
+        return $this->assignCheckoutAndOvertimeSlots(
+            $slots,
+            $postBreakPunches,
+            $schedule,
+        );
+    }
+
+    /**
+     * @param  array<string, array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}|null>  $slots
+     * @param  list<array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}>  $punches
+     * @return array<string, array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}|null>
+     */
+    private function assignCheckoutAndOvertimeSlots(
+        array $slots,
+        array $punches,
+        AttendanceSchedule $schedule,
+    ): array {
+        $punches = array_values($punches);
+        $checkoutIndex = $this->closestCheckoutIndex($punches, $schedule);
+
+        if ($checkoutIndex === null) {
+            $slots['overtime_in'] = $punches[0] ?? null;
+            $slots['overtime_out'] = count($punches) >= 2
+                ? $punches[array_key_last($punches)]
+                : null;
+
+            return $slots;
+        }
+
+        $slots['second_out'] = $punches[$checkoutIndex];
+        $afterCheckout = array_slice($punches, $checkoutIndex + 1);
+
+        if ($afterCheckout !== []) {
+            $slots['overtime_in'] = $afterCheckout[0];
+            $slots['overtime_out'] = count($afterCheckout) >= 2
+                ? $afterCheckout[array_key_last($afterCheckout)]
+                : null;
         }
 
         return $slots;
+    }
+
+    /**
+     * @param  list<array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}>  $punches
+     */
+    private function closestCheckoutIndex(
+        array $punches,
+        AttendanceSchedule $schedule,
+    ): ?int {
+        $maximumDistanceMinutes = max(
+            120,
+            (int) round(
+                (float) config('attendance.anomaly_scan.overtime_threshold_hours', 4) * 60,
+            ),
+        );
+        $closestIndex = null;
+        $closestDistance = null;
+
+        foreach ($punches as $index => $punch) {
+            $distance = abs(
+                (int) round(
+                    ($punch['punched_at']->getTimestamp() - $schedule->expectedCheckOut->getTimestamp()) / 60,
+                ),
+            );
+
+            if (
+                $distance > $maximumDistanceMinutes
+                || ($closestDistance !== null && $distance >= $closestDistance)
+            ) {
+                continue;
+            }
+
+            $closestIndex = $index;
+            $closestDistance = $distance;
+        }
+
+        return $closestIndex;
     }
 
     private function isWithinBreakWindow(
@@ -656,8 +754,12 @@ class AttendanceImportService
         $punchMinutes = ($punchedAt->hour * 60) + $punchedAt->minute;
         [$startHour, $startMinute] = array_map('intval', explode(':', $windowStart, 2));
         [$endHour, $endMinute] = array_map('intval', explode(':', $windowEnd, 2));
-        $startMinutes = ($startHour * 60) + $startMinute;
-        $endMinutes = ($endHour * 60) + $endMinute;
+        $graceMinutes = max(
+            0,
+            (int) config('attendance.break_window_grace_minutes', 45),
+        );
+        $startMinutes = (($startHour * 60) + $startMinute - $graceMinutes + 1440) % 1440;
+        $endMinutes = (($endHour * 60) + $endMinute + $graceMinutes) % 1440;
 
         if ($startMinutes <= $endMinutes) {
             return $punchMinutes >= $startMinutes && $punchMinutes <= $endMinutes;

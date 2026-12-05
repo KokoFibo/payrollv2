@@ -53,7 +53,7 @@ class AuditLogCenter
             ->when(
                 $filters['category'] === 'payroll',
                 fn (Builder $query): Builder => $query->where(function (Builder $query): void {
-                    foreach (['employee_', 'payroll_period_', 'payroll_item_', 'payroll_setting_'] as $prefix) {
+                    foreach (['employee_', 'attendance_', 'payroll_period_', 'payroll_item_', 'payroll_setting_'] as $prefix) {
                         $query->orWhere('event_type', 'like', "{$prefix}%");
                     }
                 }),
