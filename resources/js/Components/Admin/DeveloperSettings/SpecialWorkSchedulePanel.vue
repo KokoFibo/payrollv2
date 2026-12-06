@@ -13,10 +13,8 @@ const props = defineProps({
 
 const confirm = useConfirm();
 const dialogVisible = ref(false);
-const periodDialogVisible = ref(false);
 const guideFileInputKey = ref(0);
 const editingSchedule = ref(null);
-const selectedPeriodKey = ref(null);
 const form = useForm({
     name: "",
     company_id: null,
@@ -35,193 +33,10 @@ const form = useForm({
     breaks: [],
     notes: "",
 });
-const periodForm = useForm({
-    name: "",
-    starts_on: "",
-    ends_on: "",
-    schedules: defaultPeriodSchedules(),
-});
 const guideForm = useForm({
     schedule_file: null,
 });
 const guideUploadProgress = computed(() => guideForm.progress?.percentage ?? 0);
-const periodGroups = computed(() => {
-    const groups = new Map();
-
-    for (const schedule of props.schedules) {
-        if (
-            schedule.company_id
-            || schedule.directorate_id
-            || schedule.department_id
-            || schedule.day_type
-        ) {
-            continue;
-        }
-
-        const value = `${schedule.name}|${schedule.starts_on}|${schedule.ends_on}`;
-        groups.set(value, {
-            value,
-            label: `${schedule.name} (${formatDate(schedule.starts_on)} - ${formatDate(schedule.ends_on)})`,
-            name: schedule.name,
-            starts_on: schedule.starts_on,
-            ends_on: schedule.ends_on,
-        });
-    }
-
-    return [...groups.values()];
-});
-
-function openCreate() {
-    editingSchedule.value = null;
-    form.reset();
-    form.clearErrors();
-    form.check_in = "08:00";
-    form.check_out = "16:00";
-    form.company_id = null;
-    form.check_out_day_offset = 0;
-    form.standard_work_hours = 8;
-    form.expected_punch_count = 4;
-    form.overtime_starts_at = null;
-    form.overtime_ends_at = null;
-    form.breaks = [];
-    dialogVisible.value = true;
-}
-
-function defaultPeriodSchedules() {
-    return [
-        {
-            enabled: false,
-            label: "Produksi / Umum - Shift pagi",
-            schedule_profile: "general",
-            shift: "day",
-            check_in: "08:00",
-            check_out: "17:00",
-            check_out_day_offset: 0,
-            standard_work_hours: 8,
-            expected_punch_count: 4,
-        },
-        {
-            enabled: false,
-            label: "Produksi / Umum - Shift malam",
-            schedule_profile: "general",
-            shift: "night",
-            check_in: "20:00",
-            check_out: "05:00",
-            check_out_day_offset: 1,
-            standard_work_hours: 8,
-            expected_punch_count: 4,
-        },
-        {
-            enabled: false,
-            label: "Security - Shift pagi",
-            schedule_profile: "security",
-            shift: "day",
-            check_in: "08:00",
-            check_out: "20:00",
-            check_out_day_offset: 0,
-            standard_work_hours: 8,
-            expected_punch_count: 2,
-        },
-        {
-            enabled: false,
-            label: "Security - Shift malam",
-            schedule_profile: "security",
-            shift: "night",
-            check_in: "20:00",
-            check_out: "08:00",
-            check_out_day_offset: 1,
-            standard_work_hours: 8,
-            expected_punch_count: 2,
-        },
-        {
-            enabled: false,
-            label: "QC Aging - Shift pagi",
-            schedule_profile: "qc_aging",
-            shift: "day",
-            check_in: "08:00",
-            check_out: "17:00",
-            check_out_day_offset: 0,
-            standard_work_hours: 8,
-            expected_punch_count: 4,
-        },
-        {
-            enabled: false,
-            label: "QC Aging - Shift malam",
-            schedule_profile: "qc_aging",
-            shift: "night",
-            check_in: "20:00",
-            check_out: "05:00",
-            check_out_day_offset: 1,
-            standard_work_hours: 8,
-            expected_punch_count: 4,
-        },
-    ];
-}
-
-function openPeriodCreate() {
-    selectedPeriodKey.value = null;
-    periodForm.reset();
-    periodForm.clearErrors();
-    periodForm.name = "";
-    periodForm.starts_on = "";
-    periodForm.ends_on = "";
-    periodForm.schedules = defaultPeriodSchedules();
-    periodDialogVisible.value = true;
-}
-
-function selectPeriod(value) {
-    selectedPeriodKey.value = value;
-
-    if (!value) {
-        return;
-    }
-
-    const period = periodGroups.value.find((item) => item.value === value);
-
-    if (!period) {
-        return;
-    }
-
-    periodForm.name = period.name;
-    periodForm.starts_on = period.starts_on;
-    periodForm.ends_on = period.ends_on;
-    periodForm.schedules = defaultPeriodSchedules().map((row) => {
-        const existing = props.schedules.find((schedule) => (
-            schedule.name === period.name
-            && schedule.starts_on === period.starts_on
-            && schedule.ends_on === period.ends_on
-            && schedule.schedule_profile === row.schedule_profile
-            && schedule.shift === row.shift
-            && !schedule.company_id
-            && !schedule.directorate_id
-            && !schedule.department_id
-            && !schedule.day_type
-        ));
-
-        if (!existing) {
-            return row;
-        }
-
-        return {
-            ...row,
-            enabled: true,
-            check_in: existing.check_in,
-            check_out: existing.check_out,
-            check_out_day_offset: existing.check_out_day_offset,
-            standard_work_hours: existing.standard_work_hours,
-            expected_punch_count: existing.expected_punch_count,
-        };
-    });
-}
-
-function savePeriod() {
-    periodForm.post(route("admin.developer-settings.special-work-schedules.bulk"), {
-        preserveScroll: true,
-        onSuccess: () => {
-            periodDialogVisible.value = false;
-        },
-    });
-}
 
 function openEdit(schedule) {
     editingSchedule.value = schedule;
@@ -259,20 +74,16 @@ function removeBreak(index) {
 }
 
 function save() {
-    const options = {
+    if (!editingSchedule.value) {
+        return;
+    }
+
+    form.put(route("admin.developer-settings.special-work-schedules.update", editingSchedule.value.id), {
         preserveScroll: true,
         onSuccess: () => {
             dialogVisible.value = false;
         },
-    };
-
-    if (editingSchedule.value) {
-        form.put(route("admin.developer-settings.special-work-schedules.update", editingSchedule.value.id), options);
-
-        return;
-    }
-
-    form.post(route("admin.developer-settings.special-work-schedules.store"), options);
+    });
 }
 
 function removeSchedule(schedule) {
@@ -291,8 +102,8 @@ function removeSchedule(schedule) {
     });
 }
 
-function downloadScheduleGuide() {
-    window.location.assign(route("admin.attendance.schedule-guide.download"));
+function downloadRamadanTemplate() {
+    window.location.assign(route("admin.developer-settings.special-work-schedules.template"));
 }
 
 function chooseGuideFile(event) {
@@ -327,29 +138,31 @@ function formatDate(value) {
         <template #title>
             <div class="flex flex-col gap-3 px-1 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                    <h2 class="text-base font-bold text-slate-950 dark:text-white">Jadwal kerja khusus</h2>
+                    <h2 class="text-base font-bold text-slate-950 dark:text-white">Perubahan jadwal Ramadan</h2>
                     <p class="mt-1 max-w-3xl text-xs font-normal leading-5 text-slate-500 dark:text-slate-400">
-                        Atur periode seperti Ramadan. Jadwal dapat berlaku global atau hanya untuk company tertentu.
-                        Aturan paling spesifik akan diprioritaskan saat import maupun edit absensi langsung.
+                        Jadwal awal diunggah dari Excel. Setelah upload, seluruh detail ditampilkan dan dapat dikoreksi
+                        melalui tombol edit. Jadwal Ramadan menggantikan jadwal reguler selama tanggal periode aktif.
                     </p>
                 </div>
                 <div class="flex flex-wrap gap-2">
                     <Button
-                        label="Download Pedoman Jadwal Kerja Excel"
+                        label="Download Template Upload"
                         icon="pi pi-download"
                         severity="secondary"
-                        text
-                        :disabled="!scheduleGuide.downloadAvailable"
-                        @click="downloadScheduleGuide"
+                        outlined
+                        :disabled="!scheduleGuide.ramadanDownloadAvailable"
+                        @click="downloadRamadanTemplate"
                     />
-                    <Button label="Atur jadwal serentak" icon="pi pi-calendar-plus" severity="secondary" outlined @click="openPeriodCreate" />
-                    <Button label="Tambah jadwal" icon="pi pi-plus" @click="openCreate" />
                 </div>
             </div>
         </template>
         <template #content>
-            <Message v-if="!scheduleGuide.downloadAvailable" severity="warn" :closable="false" class="mb-4">
-                Template pedoman jadwal belum tersedia di server.
+            <Message v-if="!scheduleGuide.ramadanDownloadAvailable" severity="warn" :closable="false" class="mb-4">
+                Template upload jadwal Ramadan belum tersedia di server.
+            </Message>
+            <Message severity="info" :closable="false" class="mb-4">
+                Perubahan dibuat dari Excel: isi tanggal mulai, tanggal selesai, detail shift, dan seluruh kelompok
+                istirahat. Upload ulang periode yang sama untuk memperbarui jadwal.
             </Message>
             <form
                 class="mb-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4 dark:border-slate-700 dark:bg-slate-950/40"
@@ -357,10 +170,11 @@ function formatDate(value) {
             >
                 <div class="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
                     <div>
-                        <h3 class="text-sm font-semibold text-slate-900 dark:text-white">Upload perubahan jadwal dari Excel</h3>
+                        <h3 class="text-sm font-semibold text-slate-900 dark:text-white">Upload Excel jadwal Ramadan</h3>
                         <p class="mt-1 max-w-3xl text-xs leading-5 text-slate-500 dark:text-slate-400">
-                            Isi tab Jadwal Ramadan pada pedoman yang diunduh. Ulangi baris jadwal yang sama untuk menambahkan beberapa shift istirahat.
-                            Jadwal baru akan ditambahkan atau diperbarui; jadwal lain tidak dihapus.
+                            Gunakan template terbaru. Satu baris mewakili satu kelompok istirahat. Jumlah kelompok dapat
+                            satu, dua, tiga, atau lebih; upload ulang dengan jumlah lebih sedikit akan mengganti daftar
+                            kelompok istirahat sebelumnya.
                         </p>
                     </div>
                     <div class="w-full max-w-xl">
@@ -390,7 +204,7 @@ function formatDate(value) {
 
             <DataTable :value="props.schedules" paginator :rows="10" :rows-per-page-options="[10, 25, 50]" scrollable>
                 <template #empty>
-                    <EmptyState title="Belum ada jadwal khusus" description="Tambahkan periode jadwal seperti Ramadan pertama." icon="pi pi-clock" />
+                    <EmptyState title="Belum ada jadwal Ramadan" description="Download template, isi jadwal, lalu upload." icon="pi pi-clock" />
                 </template>
                 <Column field="name" header="Periode" style="min-width: 150px">
                     <template #body="{ data }">
@@ -444,7 +258,7 @@ function formatDate(value) {
         </template>
     </Card>
 
-    <Dialog v-model:visible="dialogVisible" :header="editingSchedule ? 'Edit jadwal kerja' : 'Tambah jadwal kerja'" modal class="w-full max-w-2xl">
+    <Dialog v-model:visible="dialogVisible" header="Edit jadwal Ramadan" modal class="w-full max-w-2xl">
         <form class="space-y-4" @submit.prevent="save">
             <FormField label="Nama periode" :error="form.errors.name" required>
                 <InputText v-model="form.name" class="w-full" placeholder="Contoh: Ramadan 2027" />
@@ -522,7 +336,8 @@ function formatDate(value) {
                     <div>
                         <p class="text-sm font-semibold text-slate-900 dark:text-white">Shift istirahat khusus</p>
                         <p class="text-xs text-slate-500 dark:text-slate-400">
-                            Kosongkan untuk mengikuti jadwal reguler. Tambahkan dua, tiga, atau lebih shift sesuai kebutuhan.
+                            Tambah, hapus, atau ubah kelompok istirahat sesuai kebutuhan. Minimal satu kelompok untuk
+                            Produksi/Umum dan QC Aging.
                         </p>
                     </div>
                     <Button type="button" label="Tambah istirahat" icon="pi pi-plus" size="small" severity="secondary" outlined @click="addBreak" />
@@ -548,114 +363,4 @@ function formatDate(value) {
         </form>
     </Dialog>
 
-    <Dialog v-model:visible="periodDialogVisible" modal header="Atur jadwal serentak" class="w-full max-w-5xl">
-        <form class="space-y-5" @submit.prevent="savePeriod">
-            <Message severity="info" :closable="false">
-                Jadwal ini berlaku untuk semua hari dan seluruh organisasi. Presensi yang sudah ada pada rentang tanggal tersebut akan dihitung ulang.
-            </Message>
-            <Message v-if="periodForm.errors.schedules" severity="error" :closable="false">
-                {{ periodForm.errors.schedules }}
-            </Message>
-
-            <FormField label="Ubah periode yang sudah ada">
-                <Select
-                    v-model="selectedPeriodKey"
-                    :options="periodGroups"
-                    option-label="label"
-                    option-value="value"
-                    placeholder="Pilih periode atau buat periode baru"
-                    show-clear
-                    filter
-                    class="w-full"
-                    @update:model-value="selectPeriod"
-                />
-            </FormField>
-
-            <div class="grid gap-4 sm:grid-cols-2">
-                <FormField label="Nama periode" :error="periodForm.errors.name" required>
-                    <InputText v-model="periodForm.name" class="w-full" placeholder="Contoh: Ramadan 2027" />
-                </FormField>
-                <div class="grid grid-cols-2 gap-4">
-                    <FormField label="Tanggal mulai" :error="periodForm.errors.starts_on" required>
-                        <InputText v-model="periodForm.starts_on" type="date" class="w-full" />
-                    </FormField>
-                    <FormField label="Tanggal selesai" :error="periodForm.errors.ends_on" required>
-                        <InputText v-model="periodForm.ends_on" type="date" class="w-full" />
-                    </FormField>
-                </div>
-            </div>
-
-            <div class="space-y-3">
-                <div
-                    v-for="(schedule, index) in periodForm.schedules"
-                    :key="`${schedule.schedule_profile}-${schedule.shift}`"
-                    class="rounded-2xl border p-4 transition"
-                    :class="schedule.enabled
-                        ? 'border-brand-200 bg-brand-50/40 dark:border-brand-500/20 dark:bg-brand-500/5'
-                        : 'border-slate-200 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-950/30'"
-                >
-                    <div class="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-                        <label class="flex min-w-48 cursor-pointer items-center gap-3">
-                            <Checkbox v-model="schedule.enabled" binary />
-                            <span>
-                                <span class="block text-sm font-semibold text-slate-800 dark:text-slate-100">{{ schedule.label }}</span>
-                                <span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">Aktifkan untuk mengubah shift ini</span>
-                            </span>
-                        </label>
-
-                        <div class="grid flex-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-                            <FormField label="Masuk" :error="periodForm.errors[`schedules.${index}.check_in`]">
-                                <InputText v-model="schedule.check_in" type="time" class="w-full" :disabled="!schedule.enabled" />
-                            </FormField>
-                            <FormField label="Keluar" :error="periodForm.errors[`schedules.${index}.check_out`]">
-                                <InputText v-model="schedule.check_out" type="time" class="w-full" :disabled="!schedule.enabled" />
-                            </FormField>
-                            <FormField label="Akhir shift">
-                                <Select
-                                    v-model="schedule.check_out_day_offset"
-                                    :options="[
-                                        { value: 0, label: 'Hari sama' },
-                                        { value: 1, label: '+1 hari' },
-                                        { value: 2, label: '+2 hari' },
-                                    ]"
-                                    option-label="label"
-                                    option-value="value"
-                                    class="w-full"
-                                    :disabled="!schedule.enabled"
-                                />
-                            </FormField>
-                            <FormField label="Jam reguler">
-                                <InputNumber
-                                    v-model="schedule.standard_work_hours"
-                                    :min="0.5"
-                                    :max="24"
-                                    :step="0.5"
-                                    :min-fraction-digits="0"
-                                    :max-fraction-digits="1"
-                                    class="w-full"
-                                    input-class="w-full"
-                                    :disabled="!schedule.enabled"
-                                />
-                            </FormField>
-                            <FormField label="Jumlah punch">
-                                <InputNumber
-                                    v-model="schedule.expected_punch_count"
-                                    :min="0"
-                                    :max="6"
-                                    class="w-full"
-                                    input-class="w-full"
-                                    :disabled="!schedule.enabled"
-                                />
-                            </FormField>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="flex justify-end gap-2">
-                <Button type="button" label="Batal" severity="secondary" text @click="periodDialogVisible = false" />
-                <Button type="submit" label="Simpan dan hitung ulang" icon="pi pi-check" :loading="periodForm.processing" />
-            </div>
-        </form>
-    </Dialog>
 </template>

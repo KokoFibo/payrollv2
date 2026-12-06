@@ -41,14 +41,15 @@ test('attendance schedule guide workbook contains the QC aging rules', function 
 
     expect($archive->open($path))->toBeTrue();
     $sharedStrings = $archive->getFromName('xl/sharedStrings.xml');
-    $rulesSheet = $archive->getFromName('xl/worksheets/sheet2.xml');
+    $rulesSheet = $archive->getFromName('xl/worksheets/sheet4.xml');
     $archive->close();
     unlink($path);
 
     expect($sharedStrings.$rulesSheet)
-        ->toContain('8 jam kerja + 2 jam OT')
-        ->toContain('SO 04:00-04:29 mengurangi OT 1 jam')
-        ->toContain('Denda keterlambatan hanya berlaku jika SO sebelum 16:00')
-        ->toContain('Bonus malam tidak diberikan jika pulang sebelum 05:00')
-        ->toContain('First in, first out, second in, dan second out wajib');
+        ->toContain('kerja dasar 7 jam + subsidi OT 1 jam')
+        ->toContain('OT 3,5 - 1 = 2,5 jam')
+        ->toContain('Mulai 05:00 adalah kelompok 2 normal')
+        ->toContain('Jangan memaksa lembur mulai 17:00 atau 18:00')
+        ->toContain('Shift malam pulang sebelum 05:00 tidak mendapat bonus')
+        ->toContain('Jika salah satunya kosong, record wajib review');
 });

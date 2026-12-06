@@ -45,6 +45,7 @@ class SpecialWorkScheduleImportService
         $errors = [];
         $preparedSchedules = [];
         $breaksByKey = [];
+        $scheduleRowNumbers = [];
 
         foreach ($rows as $row) {
             $rowNumber = $row['row_number'];
@@ -158,10 +159,39 @@ class SpecialWorkScheduleImportService
             }
 
             $preparedSchedules[$key] = $schedule;
+            $scheduleRowNumbers[$key] ??= $rowNumber;
 
             if ($row['break_out'] !== '' || $row['break_in'] !== '') {
+                $breakSequence = $row['break_sequence'];
+
+                if (
+                    $breakSequence !== ''
+                    && (
+                        ! ctype_digit($breakSequence)
+                        || (int) $breakSequence < 1
+                    )
+                ) {
+                    $errors[] = "Baris {$rowNumber}: urutan istirahat harus berupa angka mulai dari 1.";
+
+                    continue;
+                }
+
+                if ($breakSequence === '') {
+                    $breakSequence = (string) (count($breaksByKey[$key] ?? []) + 1);
+                }
+
                 $breaksByKey[$key] ??= [];
+
+                if (collect($breaksByKey[$key])->contains(
+                    fn (array $break): bool => $break['sequence'] === (int) $breakSequence,
+                )) {
+                    $errors[] = "Baris {$rowNumber}: urutan istirahat {$breakSequence} duplikat.";
+
+                    continue;
+                }
+
                 $breaksByKey[$key][] = [
+                    'sequence' => (int) $breakSequence,
                     'break_out' => $row['break_out'],
                     'break_in' => $row['break_in'],
                     'break_out_day_offset' => 0,
@@ -170,11 +200,29 @@ class SpecialWorkScheduleImportService
             }
         }
 
+        foreach ($preparedSchedules as $key => $schedule) {
+            if (
+                in_array($schedule['schedule_profile'], ['general', 'qc_aging'], true)
+                && ($breaksByKey[$key] ?? []) === []
+            ) {
+                $rowNumber = $scheduleRowNumbers[$key];
+                $errors[] = "Baris {$rowNumber}: jadwal {$schedule['schedule_profile']} wajib memiliki minimal satu kelompok istirahat.";
+            }
+        }
+
         if ($errors !== []) {
             throw ValidationException::withMessages([
                 'schedule_file' => $errors,
             ]);
         }
+
+        foreach ($breaksByKey as &$breaks) {
+            usort(
+                $breaks,
+                fn (array $left, array $right): int => $left['sequence'] <=> $right['sequence'],
+            );
+        }
+        unset($breaks);
 
         $created = 0;
         $updated = 0;

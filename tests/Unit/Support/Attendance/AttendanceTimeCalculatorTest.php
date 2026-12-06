@@ -52,10 +52,27 @@ it('counts work through first out when the employee stops at the break window', 
     expect($result['worked_hours'])->toBe(4.0)
         ->and($result['overtime_hours'])->toBe(0.0)
         ->and($result['night_shift_allowance'])->toBe(0.0)
+        ->and($result['is_two_punch_break_exit'])->toBeTrue()
         ->and($result['requires_review'])->toBeTrue()
         ->and($result['notes'])->toContain(
-            'Punch berhenti pada jam istirahat; jam kerja dihitung sampai first out dan record masuk review.',
+            'Punch berhenti pada jam istirahat; jam kerja dibulatkan ke bawah ke jam penuh tanpa keterlambatan dan record masuk review.',
         );
+});
+
+it('rounds two-punch break exit work down to a whole hour', function () {
+    $result = (new AttendanceTimeCalculator)->calculate(
+        attendanceTimeSchedule('2026-11-19', breakHours: 1),
+        [
+            attendancePunch('2026-11-19 07:38:00'),
+            attendancePunch('2026-11-19 12:37:00'),
+            null,
+            null,
+        ],
+    );
+
+    expect($result['worked_hours'])->toBe(4.0)
+        ->and($result['is_two_punch_break_exit'])->toBeTrue()
+        ->and($result['requires_review'])->toBeTrue();
 });
 
 it('requires review when qc aging has no second out', function () {
@@ -70,6 +87,7 @@ it('requires review when qc aging has no second out', function () {
         holidayName: null,
         expectedPunchCount: 4,
         requiresReview: false,
+        breakHours: 1,
     );
     $result = (new AttendanceTimeCalculator)->calculate(
         $schedule,
@@ -194,7 +212,7 @@ it('uses the QC aging overtime start regardless of overtime in', function (
 
     expect($result['overtime_hours'])->toBe($expectedOvertimeHours);
 })->with([
-    'day with overtime pair starts at 18' => [
+    'day with overtime pair uses rounded overtime in' => [
         'day',
         '2026-11-19 08:00:00',
         '2026-11-19 17:00:00',
@@ -206,7 +224,7 @@ it('uses the QC aging overtime start regardless of overtime in', function (
             '2026-11-19 17:15:00',
             '2026-11-19 19:30:00',
         ],
-        1.5,
+        2.0,
     ],
     'day without overtime pair starts at 17' => [
         'day',
@@ -292,6 +310,7 @@ it('applies the QC aging night second out band rules', function (
         holidayName: null,
         expectedPunchCount: 4,
         requiresReview: false,
+        breakHours: 1,
     );
     $result = (new AttendanceTimeCalculator)->calculate(
         $schedule,
@@ -308,8 +327,9 @@ it('applies the QC aging night second out band rules', function (
     expect($result['worked_hours'])->toBe(8.0)
         ->and($result['overtime_hours'])->toBe($expectedOvertimeHours);
 })->with([
-    '04:29 subtracts one overtime hour' => ['04:29:00', 1.0],
-    '04:30 does not subtract overtime' => ['04:30:00', 2.0],
+    '04:29 remains group one and moves one overtime hour' => ['04:29:00', 1.0],
+    '04:30 remains group one and moves one overtime hour' => ['04:30:00', 1.0],
+    '05:00 uses normal group two' => ['05:00:00', 2.0],
 ]);
 
 it('applies the QC aging second out band rules', function (
@@ -347,12 +367,45 @@ it('applies the QC aging second out band rules', function (
     expect($result['worked_hours'])->toBe($expectedWorkedHours)
         ->and($result['overtime_hours'])->toBe($expectedOvertimeHours);
 })->with([
-    'before 16 uses elapsed work' => ['15:30:00', null, null, 6.5, 0.0],
-    '16:00 band with overtime pair subtracts one overtime hour' => ['16:01:00', '16:56:00', '20:21:00', 8.0, 2.0],
-    '16:30 with overtime pair does not subtract overtime' => ['16:30:00', '16:59:00', '20:00:00', 8.0, 2.0],
-    '16:30 without overtime pair uses eight hours' => ['16:30:00', null, null, 8.0, 0.0],
-    '16:31 uses full regular hours' => ['16:31:00', null, null, 8.0, 0.0],
+    'before 17 without overtime uses seven regular hours' => ['15:30:00', null, null, 7.0, 0.0],
+    '15:59 with overtime moves one hour to regular work' => ['15:59:00', '16:59:00', '20:38:00', 8.0, 2.5],
+    '16:00 with overtime moves one hour to regular work' => ['16:01:00', '16:56:00', '20:21:00', 8.0, 2.0],
+    '16:29 with overtime moves one hour to regular work' => ['16:29:00', '16:59:00', '20:00:00', 8.0, 2.0],
+    '16:30 with overtime remains group one' => ['16:30:00', '16:59:00', '20:00:00', 8.0, 2.0],
+    '16:30 without overtime uses seven regular hours' => ['16:30:00', null, null, 7.0, 0.0],
+    '16:59 without overtime uses seven regular hours' => ['16:59:00', null, null, 7.0, 0.0],
+    '17:00 uses normal group two' => ['17:00:00', null, null, 8.0, 0.0],
 ]);
+
+it('caps the QC aging group one overtime subsidy at the shift maximum', function () {
+    $schedule = new AttendanceSchedule(
+        profile: 'qc_aging',
+        profileLabel: 'QC Aging',
+        shift: 'day',
+        expectedCheckIn: CarbonImmutable::parse('2026-11-19 08:00:00'),
+        expectedCheckOut: CarbonImmutable::parse('2026-11-19 17:00:00'),
+        standardWorkHours: 8,
+        isHolidayPay: false,
+        holidayName: null,
+        expectedPunchCount: 4,
+        requiresReview: false,
+        breakHours: 1,
+    );
+    $result = (new AttendanceTimeCalculator)->calculate(
+        $schedule,
+        [
+            attendancePunch('2026-11-19 07:00:00'),
+            attendancePunch('2026-11-19 11:00:00'),
+            attendancePunch('2026-11-19 12:00:00'),
+            attendancePunch('2026-11-19 16:01:00'),
+            attendancePunch('2026-11-19 16:59:00'),
+            attendancePunch('2026-11-19 20:38:00'),
+        ],
+    );
+
+    expect($result['worked_hours'])->toBe(8.0)
+        ->and($result['overtime_hours'])->toBe(2.5);
+});
 
 it('uses QC aging saturday overtime starts and six regular hours', function (
     string $shift,

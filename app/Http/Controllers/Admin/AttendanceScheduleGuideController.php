@@ -14,11 +14,25 @@ class AttendanceScheduleGuideController extends Controller
 {
     public const TemplateFilename = 'Jadwal Kerja Regular Yifang - Final + Jam Kerja Maks final.xlsx';
 
+    public const RamadanTemplateFilename = 'Template Upload Jadwal Ramadan.xlsx';
+
     public const TemplateAssets = [
-        'attendance-schedule-guide-v2.part01.b64',
-        'attendance-schedule-guide-v2.part02.b64',
-        'attendance-schedule-guide-v2.part03.b64',
-        'attendance-schedule-guide-v2.part04.b64',
+        'attendance-schedule-guide-v14.part01.b64',
+        'attendance-schedule-guide-v14.part02.b64',
+        'attendance-schedule-guide-v14.part03.b64',
+        'attendance-schedule-guide-v14.part04.b64',
+        'attendance-schedule-guide-v14.part05.b64',
+        'attendance-schedule-guide-v14.part06.b64',
+    ];
+
+    public const RamadanTemplateAssets = [
+        'ramadan-schedule-template-v3.part01.b64',
+        'ramadan-schedule-template-v3.part02.b64',
+        'ramadan-schedule-template-v3.part03.b64',
+        'ramadan-schedule-template-v3.part04.b64',
+        'ramadan-schedule-template-v3.part05.b64',
+        'ramadan-schedule-template-v3.part06.b64',
+        'ramadan-schedule-template-v3.part07.b64',
     ];
 
     public function download(): Response
@@ -30,6 +44,19 @@ class AttendanceScheduleGuideController extends Controller
         return response($contents, 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => 'attachment; filename="'.self::TemplateFilename.'"',
+            'Content-Length' => (string) strlen($contents),
+        ]);
+    }
+
+    public function downloadRamadanTemplate(): Response
+    {
+        Gate::authorize('access-developer-settings');
+
+        $contents = self::ramadanTemplateContents();
+
+        return response($contents, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="'.self::RamadanTemplateFilename.'"',
             'Content-Length' => (string) strlen($contents),
         ]);
     }
@@ -97,10 +124,36 @@ class AttendanceScheduleGuideController extends Controller
 
     public static function templateContents(): string
     {
-        abort_unless(self::templateAvailable(), 404, 'Template pedoman jadwal belum tersedia.');
+        return self::templateContentsFromAssets(
+            self::TemplateAssets,
+            'Template pedoman jadwal belum tersedia.',
+        );
+    }
+
+    public static function ramadanTemplateAvailable(): bool
+    {
+        return self::templateAssetsAvailable(self::RamadanTemplateAssets);
+    }
+
+    public static function ramadanTemplateContents(): string
+    {
+        return self::templateContentsFromAssets(
+            self::RamadanTemplateAssets,
+            'Template upload jadwal Ramadan belum tersedia.',
+        );
+    }
+
+    /**
+     * @param  list<string>  $assets
+     */
+    private static function templateContentsFromAssets(
+        array $assets,
+        string $unavailableMessage,
+    ): string {
+        abort_unless(self::templateAssetsAvailable($assets), 404, $unavailableMessage);
         $encoded = '';
 
-        foreach (self::TemplateAssets as $asset) {
+        foreach ($assets as $asset) {
             $encoded .= trim((string) file_get_contents(
                 self::templatePath().DIRECTORY_SEPARATOR.$asset,
             ));
@@ -110,5 +163,19 @@ class AttendanceScheduleGuideController extends Controller
         abort_unless(is_string($contents), 404, 'Template pedoman jadwal tidak valid.');
 
         return $contents;
+    }
+
+    /**
+     * @param  list<string>  $assets
+     */
+    private static function templateAssetsAvailable(array $assets): bool
+    {
+        foreach ($assets as $asset) {
+            if (! is_file(self::templatePath().DIRECTORY_SEPARATOR.$asset)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

@@ -230,6 +230,8 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
             ->name('developer-settings.special-work-schedules.store');
         Route::post('/developer-settings/special-work-schedules/import', [AttendanceScheduleGuideController::class, 'import'])
             ->name('developer-settings.special-work-schedules.import');
+        Route::get('/developer-settings/special-work-schedules/template', [AttendanceScheduleGuideController::class, 'downloadRamadanTemplate'])
+            ->name('developer-settings.special-work-schedules.template');
         Route::post('/developer-settings/special-work-schedules/bulk', SpecialWorkScheduleBulkController::class)
             ->name('developer-settings.special-work-schedules.bulk');
         Route::put('/developer-settings/special-work-schedules/{specialWorkSchedule}', [SpecialWorkScheduleController::class, 'update'])

@@ -32,6 +32,11 @@ test('schedule guide workbook returns downloadable workbook content', function (
     $archive->close();
     $regularRows = app(SpecialWorkScheduleWorkbookReader::class)
         ->read($path, 'Jadwal Reguler');
+    $generalNightBreaks = collect($regularRows)
+        ->where('schedule_profile', 'Produksi / Umum')
+        ->where('day_type', 'Minggu - Kamis')
+        ->where('shift', 'Shift malam')
+        ->values();
     unlink($path);
 
     expect($hasScheduleSheet)->toBeTrue()
@@ -50,7 +55,10 @@ test('schedule guide workbook returns downloadable workbook content', function (
         ->and($regularRows)->toHaveCount(33)
         ->and($regularRows[0]['schedule_profile'])->toBe('Produksi / Umum')
         ->and($regularRows[0]['break_out'])->toBe('11:00')
-        ->and($regularRows[0]['break_in'])->toBe('12:00');
+        ->and($regularRows[0]['break_in'])->toBe('12:00')
+        ->and($generalNightBreaks)->toHaveCount(3)
+        ->and($generalNightBreaks[0]['break_out'])->toBe('23:00')
+        ->and($generalNightBreaks[0]['break_in'])->toBe('00:00');
 });
 
 test('attendance page renders schedule rules and stored special schedules', function () {
@@ -78,7 +86,7 @@ test('attendance page renders schedule rules and stored special schedules', func
             ->has('scheduleGuide.profiles.0.days.0.shifts', 2)
             ->where('scheduleGuide.profiles.0.days.0.shifts.0.time', '08:00 - 17:00')
             ->where('scheduleGuide.profiles.0.days.0.shifts.0.standard_hours', 8)
-            ->where('scheduleGuide.profiles.0.days.0.shifts.1.break', 'Istirahat 1: 23:30 - 00:00; Istirahat 2: 23:30 - 00:30; Istirahat 3: 00:00 - 01:00')
+            ->where('scheduleGuide.profiles.0.days.0.shifts.1.break', 'Istirahat 1: 23:00 - 00:00; Istirahat 2: 23:30 - 00:30; Istirahat 3: 00:00 - 01:00')
             ->has('scheduleGuide.profiles.1.days', 2)
             ->where('scheduleGuide.profiles.1.days.0.label', 'Minggu - Jumat')
             ->where('scheduleGuide.profiles.1.days.0.shifts.0.break', 'Tidak ada istirahat')
@@ -121,6 +129,11 @@ test('developer imports new schedules and updates matching schedules without del
                 4,
                 '',
                 'Jadwal Ramadan diperbarui',
+                1,
+                '11:00',
+                '12:00',
+                '',
+                '',
             ],
             [
                 'Ramadan 2027',
@@ -227,6 +240,158 @@ test('non admins cannot download or import the schedule guide', function () {
     $this->actingAs($admin)
         ->post(route('admin.developer-settings.special-work-schedules.import'))
         ->assertForbidden();
+    $this->actingAs($admin)
+        ->get(route('admin.developer-settings.special-work-schedules.template'))
+        ->assertForbidden();
+});
+
+test('developer can edit an uploaded ramadan schedule down to two breaks', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    $schedule = SpecialWorkSchedule::factory()->create([
+        'name' => 'Ramadan 2027',
+        'starts_on' => '2027-02-10',
+        'ends_on' => '2027-03-10',
+        'schedule_profile' => 'general',
+        'day_type' => 'sunday_thursday',
+        'shift' => 'day',
+        'check_in' => '08:00:00',
+        'check_out' => '16:00:00',
+        'check_out_day_offset' => 0,
+        'standard_work_hours' => 7.5,
+        'expected_punch_count' => 4,
+    ]);
+    $schedule->breaks()->createMany([
+        ['sequence' => 1, 'break_out' => '11:00', 'break_in' => '12:00'],
+        ['sequence' => 2, 'break_out' => '11:30', 'break_in' => '12:30'],
+        ['sequence' => 3, 'break_out' => '12:00', 'break_in' => '13:00'],
+    ]);
+
+    $this->actingAs($developer)
+        ->put(route('admin.developer-settings.special-work-schedules.update', $schedule), [
+            'name' => 'Ramadan 2027',
+            'company_id' => null,
+            'directorate_id' => null,
+            'department_id' => null,
+            'starts_on' => '2027-02-10',
+            'ends_on' => '2027-03-10',
+            'schedule_profile' => 'general',
+            'day_type' => 'sunday_thursday',
+            'shift' => 'day',
+            'check_in' => '08:00',
+            'check_out' => '16:00',
+            'check_out_day_offset' => 0,
+            'standard_work_hours' => 7.5,
+            'expected_punch_count' => 4,
+            'overtime_starts_at' => '16:00',
+            'overtime_ends_at' => '18:00',
+            'breaks' => [
+                ['break_out' => '11:00', 'break_in' => '12:00'],
+                ['break_out' => '12:00', 'break_in' => '13:00'],
+            ],
+            'notes' => 'Dikurangi menjadi dua kelompok.',
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $schedule->refresh()->load('breaks');
+
+    expect($schedule->breaks)->toHaveCount(2)
+        ->and($schedule->breaks->pluck('break_out')->all())
+        ->toBe(['11:00:00', '12:00:00']);
+});
+
+test('ramadan period upload replaces three break groups with two', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    $threeBreaks = UploadedFile::fake()->createWithContent(
+        'ramadan-three-breaks.xlsx',
+        ramadanPeriodWorkbook('Ramadan 2027', '2027-02-10', '2027-03-10', [
+            ['Produksi / Umum', 'Minggu - Kamis', 'Shift pagi', '08:00', '16:00', 0, 7.5, 4, '', '', 1, '11:00', '12:00', '16:00', '18:00'],
+            ['Produksi / Umum', 'Minggu - Kamis', 'Shift pagi', '08:00', '16:00', 0, 7.5, 4, '', '', 2, '11:30', '12:30', '16:00', '18:00'],
+            ['Produksi / Umum', 'Minggu - Kamis', 'Shift pagi', '08:00', '16:00', 0, 7.5, 4, '', '', 3, '12:00', '13:00', '16:00', '18:00'],
+        ]),
+    );
+
+    $this->actingAs($developer)
+        ->post(route('admin.developer-settings.special-work-schedules.import'), [
+            'schedule_file' => $threeBreaks,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $schedule = SpecialWorkSchedule::query()
+        ->with('breaks')
+        ->where('name', 'Ramadan 2027')
+        ->firstOrFail();
+
+    expect($schedule->breaks)->toHaveCount(3);
+
+    $twoBreaks = UploadedFile::fake()->createWithContent(
+        'ramadan-two-breaks.xlsx',
+        ramadanPeriodWorkbook('Ramadan 2027', '2027-02-10', '2027-03-10', [
+            ['Produksi / Umum', 'Minggu - Kamis', 'Shift pagi', '08:00', '16:00', 0, 7.5, 4, '', '', 2, '12:00', '13:00', '16:00', '18:00'],
+            ['Produksi / Umum', 'Minggu - Kamis', 'Shift pagi', '08:00', '16:00', 0, 7.5, 4, '', '', 1, '11:00', '12:00', '16:00', '18:00'],
+        ]),
+    );
+
+    $this->actingAs($developer)
+        ->post(route('admin.developer-settings.special-work-schedules.import'), [
+            'schedule_file' => $twoBreaks,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $breaks = $schedule->refresh()->load('breaks')->breaks;
+
+    expect($breaks)->toHaveCount(2)
+        ->and($breaks->pluck('break_out')->all())->toBe(['11:00:00', '12:00:00']);
+});
+
+test('ramadan period upload requires a break group for general schedules', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    $file = UploadedFile::fake()->createWithContent(
+        'ramadan-without-break.xlsx',
+        ramadanPeriodWorkbook('Ramadan 2027', '2027-02-10', '2027-03-10', [
+            ['Produksi / Umum', 'Minggu - Kamis', 'Shift pagi', '08:00', '16:00', 0, 7.5, 4, '', '', '', '', '', '16:00', '18:00'],
+        ]),
+    );
+
+    $this->actingAs($developer)
+        ->post(route('admin.developer-settings.special-work-schedules.import'), [
+            'schedule_file' => $file,
+        ])
+        ->assertSessionHasErrors('schedule_file');
+});
+
+test('developer can download the dedicated ramadan upload template', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    $response = $this->actingAs($developer)
+        ->get(route('admin.developer-settings.special-work-schedules.template'))
+        ->assertOk()
+        ->assertDownload('Template Upload Jadwal Ramadan.xlsx');
+    $path = tempnam(sys_get_temp_dir(), 'ramadan-template-');
+    file_put_contents($path, $response->baseResponse->getContent());
+    $archive = new ZipArchive;
+
+    expect($archive->open($path))->toBeTrue();
+    $workbookXml = (string) $archive->getFromName('xl/workbook.xml');
+    $ramadanSheetXml = (string) $archive->getFromName('xl/worksheets/sheet4.xml');
+    $archive->close();
+    unlink($path);
+
+    expect($workbookXml)
+        ->toContain('Petunjuk', 'Jadwal Ramadan', 'Contoh', 'Referensi')
+        ->and($ramadanSheetXml)
+        ->toContain(
+            'Nama Periode',
+            'Tanggal Mulai',
+            'Tanggal Selesai',
+            'Urutan Istirahat',
+            'Jam Lembur Mulai',
+            'Salinan jadwal reguler',
+            'QC Aging',
+            '23:00',
+        )
+        ->and(substr_count($ramadanSheetXml, 'Salinan jadwal reguler'))->toBe(33);
 });
 
 /**
@@ -287,6 +452,88 @@ function specialScheduleWorkbook(array $rows): string
         .'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '
         .'Target="xl/workbook.xml"/></Relationships>';
     $path = tempnam(sys_get_temp_dir(), 'schedule-guide-');
+    $archive = new ZipArchive;
+    $archive->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+    $archive->addFromString('[Content_Types].xml', $contentTypes);
+    $archive->addFromString('_rels/.rels', $rootRelationships);
+    $archive->addFromString('xl/workbook.xml', $workbook);
+    $archive->addFromString('xl/_rels/workbook.xml.rels', $relationships);
+    $archive->addFromString('xl/worksheets/sheet1.xml', $worksheet);
+    $archive->close();
+    $content = file_get_contents($path);
+    unlink($path);
+
+    return $content;
+}
+
+/**
+ * @param  list<array<int, string|int|float>>  $rows
+ */
+function ramadanPeriodWorkbook(
+    string $name,
+    string $startsOn,
+    string $endsOn,
+    array $rows,
+): string {
+    $headers = [
+        'Profile',
+        'Tipe Hari',
+        'Shift',
+        'Jam Masuk',
+        'Jam Keluar',
+        'Akhir Shift',
+        'Jam Kerja',
+        'Jumlah Punch',
+        'Company',
+        'Catatan',
+        'Urutan Istirahat',
+        'Keluar Istirahat',
+        'Masuk Istirahat',
+        'Jam Lembur Mulai',
+        'Jam Lembur Selesai',
+    ];
+    $sheetRows = [
+        specialScheduleWorkbookRow(1, ['JADWAL RAMADAN']),
+        specialScheduleWorkbookRow(3, ['Nama Periode', $name]),
+        specialScheduleWorkbookRow(4, ['Tanggal Mulai', $startsOn]),
+        specialScheduleWorkbookRow(5, ['Tanggal Selesai', $endsOn]),
+        specialScheduleWorkbookRow(7, $headers),
+    ];
+
+    foreach ($rows as $index => $row) {
+        $sheetRows[] = specialScheduleWorkbookRow($index + 8, $row);
+    }
+    $sheetRows[] = specialScheduleWorkbookRow(
+        count($rows) + 8,
+        array_fill(0, count($headers), ''),
+    );
+
+    $worksheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        .'<sheetData>'.implode('', $sheetRows).'</sheetData></worksheet>';
+    $workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        .'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        .'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        .'<sheets><sheet name="Jadwal Ramadan" sheetId="1" r:id="rId1"/></sheets></workbook>';
+    $relationships = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        .'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        .'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
+        .'Target="worksheets/sheet1.xml"/></Relationships>';
+    $contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        .'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        .'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        .'<Default Extension="xml" ContentType="application/xml"/>'
+        .'<Override PartName="/xl/workbook.xml" '
+        .'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        .'<Override PartName="/xl/worksheets/sheet1.xml" '
+        .'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        .'</Types>';
+    $rootRelationships = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        .'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        .'<Relationship Id="rId1" '
+        .'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '
+        .'Target="xl/workbook.xml"/></Relationships>';
+    $path = tempnam(sys_get_temp_dir(), 'ramadan-period-');
     $archive = new ZipArchive;
     $archive->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
     $archive->addFromString('[Content_Types].xml', $contentTypes);
