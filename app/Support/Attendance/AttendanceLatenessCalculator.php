@@ -30,11 +30,11 @@ class AttendanceLatenessCalculator
         ?CarbonImmutable $firstOut,
         ?CarbonImmutable $secondIn,
         ?CarbonImmutable $secondOut,
-        bool $isHalfDay = false,
+        bool $ignoreLateness = false,
         ?CarbonImmutable $overtimeIn = null,
         ?CarbonImmutable $overtimeOut = null,
     ): array {
-        if ($isHalfDay) {
+        if ($ignoreLateness) {
             return [
                 'tolerance_minutes' => $this->policySettings->toleranceMinutes(),
                 'first_in_minutes' => 0,
@@ -48,13 +48,21 @@ class AttendanceLatenessCalculator
             ];
         }
 
+        $checkoutLatenessBoundary = $schedule->expectedCheckOut;
+
         if ($schedule->profile === 'qc_aging' && ! $schedule->expectedCheckIn->isSaturday()) {
-            $bandStartsAt = $schedule->shift === 'night'
+            $checkoutLatenessBoundary = $schedule->shift === 'night'
                 ? $schedule->expectedCheckOut->startOfDay()->setTime(4, 0)
                 : $schedule->expectedCheckIn->startOfDay()->setTime(16, 0);
+        }
+
+        if ($schedule->profile === 'qc_aging' && ! $schedule->expectedCheckIn->isSaturday()) {
             $hasOvertimePair = $overtimeIn !== null && $overtimeOut !== null;
 
-            if ($secondOut === null || ($hasOvertimePair && ! $secondOut->lessThan($bandStartsAt))) {
+            if (
+                $secondOut === null
+                || ($hasOvertimePair && ! $secondOut->lessThan($checkoutLatenessBoundary))
+            ) {
                 return [
                     'tolerance_minutes' => $this->policySettings->toleranceMinutes(),
                     'first_in_minutes' => 0,
@@ -102,7 +110,7 @@ class AttendanceLatenessCalculator
         $secondOutEarlyMinutes = $schedule->profile === 'security'
             ? 0
             : $this->checkoutEarlyMinutes(
-                $schedule->expectedCheckOut,
+                $checkoutLatenessBoundary,
                 $secondOut,
             );
         $totalMinutes = $firstInMinutes

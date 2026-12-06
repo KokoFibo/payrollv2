@@ -6,7 +6,7 @@ $generalDayBreakRules = [
     ['out' => '12:00', 'in' => '13:00'],
 ];
 $generalSundayNightBreakRules = [
-    ['out' => '23:30', 'in' => '00:00'],
+    ['out' => '23:00', 'in' => '00:00'],
     ['out' => '23:30', 'in' => '00:30'],
     ['out' => '00:00', 'in' => '01:00'],
 ];

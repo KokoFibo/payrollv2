@@ -25,6 +25,7 @@ class AttendanceTimeCalculator
      *     night_shift_allowance: float,
      *     requires_review: bool,
      *     is_half_day: bool,
+     *     is_two_punch_break_exit: bool,
      *     notes: list<string>
      * }
      */
@@ -55,13 +56,13 @@ class AttendanceTimeCalculator
             && $overtimeIn === null
             && $overtimeOut === null
         ) {
-            $workedHours = $this->floorToHalfHour(
+            $workedHours = (float) floor(
                 $this->hoursBetween($firstIn, $firstOut),
             );
             $notes = [
                 ...$notes,
                 ...$completenessIssues,
-                'Punch berhenti pada jam istirahat; jam kerja dihitung sampai first out dan record masuk review.',
+                'Punch berhenti pada jam istirahat; jam kerja dibulatkan ke bawah ke jam penuh tanpa keterlambatan dan record masuk review.',
             ];
 
             if ($schedule->isHolidayPay) {
@@ -73,6 +74,7 @@ class AttendanceTimeCalculator
                     'night_shift_allowance' => 0.0,
                     'requires_review' => true,
                     'is_half_day' => false,
+                    'is_two_punch_break_exit' => true,
                     'notes' => $notes,
                 ];
             }
@@ -85,6 +87,7 @@ class AttendanceTimeCalculator
                 'night_shift_allowance' => 0.0,
                 'requires_review' => true,
                 'is_half_day' => false,
+                'is_two_punch_break_exit' => true,
                 'notes' => $notes,
             ];
         }
@@ -185,6 +188,7 @@ class AttendanceTimeCalculator
                 'night_shift_allowance' => $nightShiftAllowance,
                 'requires_review' => $requiresReview,
                 'is_half_day' => $isHalfDay,
+                'is_two_punch_break_exit' => false,
                 'notes' => $notes,
             ];
         }
@@ -197,6 +201,7 @@ class AttendanceTimeCalculator
             'night_shift_allowance' => $nightShiftAllowance,
             'requires_review' => $requiresReview,
             'is_half_day' => $isHalfDay,
+            'is_two_punch_break_exit' => false,
             'notes' => $notes,
         ];
     }
@@ -337,6 +342,7 @@ class AttendanceTimeCalculator
      *     night_shift_allowance: float,
      *     requires_review: bool,
      *     is_half_day: bool,
+     *     is_two_punch_break_exit: bool,
      *     notes: list<string>
      * }
      */
@@ -534,77 +540,46 @@ class AttendanceTimeCalculator
             return [$schedule->standardWorkHours, $overtimeHours];
         }
 
-        $bandStartsAt = $schedule->expectedCheckIn->startOfDay()->setTime(16, 0);
-        $bandEndsAt = $bandStartsAt->setTime(16, 30);
-        $isSecondOutBand = $schedule->shift === 'day'
+        $isDayGroupOne = $schedule->shift === 'day'
             && $secondOut !== null
-            && $secondOut->greaterThanOrEqualTo($bandStartsAt)
-            && $secondOut->lessThan($bandEndsAt);
-
-        if ($isSecondOutBand) {
-            if (! $hasOvertimePair) {
-                $notes[] = 'QC Aging: second out pukul 16:00-16:29 tanpa pasangan OT memakai batas jam kerja reguler.';
-
-                return [$schedule->standardWorkHours, 0.0];
-            }
-
-            $rawOvertimeHours = $this->floorToHalfHour(
-                $this->hoursBetween($overtimeIn, $overtimeOut),
+            && $secondOut->lessThan(
+                $schedule->expectedCheckIn->startOfDay()->setTime(17, 0),
             );
-            $recognizedOvertimeHours = max(0.0, $rawOvertimeHours - 1.0);
-            $notes[] = 'QC Aging: second out pukul 16:00-16:29, jam kerja 8 jam dan 1 jam OT dikurangkan.';
 
-            return [$schedule->standardWorkHours, $recognizedOvertimeHours];
+        if ($isDayGroupOne) {
+            return $this->qcAgingGroupOneHours(
+                $schedule,
+                $hasOvertimePair,
+                $overtimeIn,
+                $overtimeOut,
+                'pagi',
+                $notes,
+            );
         }
 
         if ($schedule->shift === 'night') {
-            $nightBandStartsAt = $schedule->expectedCheckOut->startOfDay()->setTime(4, 0);
-            $nightBandEndsAt = $nightBandStartsAt->setTime(4, 30);
-            $isNightSecondOutBand = $secondOut !== null
-                && $secondOut->greaterThanOrEqualTo($nightBandStartsAt)
-                && $secondOut->lessThan($nightBandEndsAt);
-
-            if ($isNightSecondOutBand) {
-                if (! $hasOvertimePair) {
-                    $notes[] = 'QC Aging: second out pukul 04:00-04:29 tanpa pasangan OT memakai batas jam kerja reguler.';
-
-                    return [$schedule->standardWorkHours, 0.0];
-                }
-
-                $overtimeStart = $this->roundOvertimeStart(
-                    $this->maximum($overtimeIn, $schedule->expectedCheckOut),
-                );
-                $rawOvertimeHours = $this->floorToHalfHour(
-                    $this->hoursBetween($overtimeStart, $overtimeOut),
+            $isNightGroupOne = $secondOut !== null
+                && $secondOut->lessThan(
+                    $schedule->expectedCheckOut->startOfDay()->setTime(5, 0),
                 );
 
-                return [$schedule->standardWorkHours, max(0.0, $rawOvertimeHours - 1.0)];
+            if ($isNightGroupOne) {
+                return $this->qcAgingGroupOneHours(
+                    $schedule,
+                    $hasOvertimePair,
+                    $overtimeIn,
+                    $overtimeOut,
+                    'malam',
+                    $notes,
+                );
             }
         }
 
-        if (
-            $schedule->shift === 'day'
-            && $secondOut !== null
-            && $secondOut->lessThan($bandStartsAt)
-        ) {
-            $workedHours = $this->floorToHalfHour(
-                max(
-                    0.0,
-                    $this->hoursBetween($firstIn, $secondOut) - $schedule->breakHours,
-                ),
-            );
-            $notes[] = 'QC Aging: jam kerja dihitung sampai second out sebelum 16:00.';
-
-            return [$workedHours, 0.0];
-        }
-
-        $overtimeStart = match (true) {
-            $schedule->shift === 'day' && $hasOvertimePair => $schedule->expectedCheckOut->addHour(),
-            $schedule->shift === 'night' && $hasOvertimePair => $this->roundOvertimeStart(
-                $this->maximum($overtimeIn, $schedule->expectedCheckOut),
-            ),
-            default => $schedule->expectedCheckOut,
-        };
+        $overtimeStart = $hasOvertimePair
+            ? $this->roundOvertimeStart(
+                $overtimeIn,
+            )
+            : $schedule->expectedCheckOut;
         $notes[] = $hasOvertimePair
             ? 'QC Aging: lembur dengan pasangan OT dihitung mulai '
                 .$overtimeStart->format('H:i').'.'
@@ -616,6 +591,45 @@ class AttendanceTimeCalculator
         );
 
         return [$schedule->standardWorkHours, $overtimeHours];
+    }
+
+    /**
+     * @param  list<string>  $notes
+     * @return array{0: float, 1: float}
+     */
+    private function qcAgingGroupOneHours(
+        AttendanceSchedule $schedule,
+        bool $hasOvertimePair,
+        ?CarbonImmutable $overtimeIn,
+        ?CarbonImmutable $overtimeOut,
+        string $shiftLabel,
+        array &$notes,
+    ): array {
+        $baseWorkedHours = min(7.0, $schedule->standardWorkHours);
+        $workedHours = $baseWorkedHours;
+        $overtimeHours = 0.0;
+        $subsidyHours = 0.0;
+
+        if ($hasOvertimePair) {
+            $overtimeStart = $this->roundOvertimeStart(
+                $overtimeIn,
+            );
+            $overtimeHours = $this->floorToHalfHour(
+                $this->hoursBetween($overtimeStart, $overtimeOut),
+            );
+            $subsidyHours = min(
+                1.0,
+                $overtimeHours,
+                max(0.0, $schedule->standardWorkHours - $baseWorkedHours),
+            );
+            $workedHours += $subsidyHours;
+            $overtimeHours -= $subsidyHours;
+            $notes[] = "QC Aging kelompok 1 {$shiftLabel}: {$subsidyHours} jam OT dipindahkan ke jam kerja.";
+        } else {
+            $notes[] = "QC Aging kelompok 1 {$shiftLabel}: kerja dihitung 7 jam.";
+        }
+
+        return [$workedHours, $overtimeHours];
     }
 
     /**
@@ -731,6 +745,7 @@ class AttendanceTimeCalculator
             'night_shift_allowance' => 0.0,
             'requires_review' => $requiresReview,
             'is_half_day' => false,
+            'is_two_punch_break_exit' => false,
             'notes' => $notes,
         ];
     }

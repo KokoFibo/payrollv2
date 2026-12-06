@@ -522,6 +522,123 @@ test('general employee with only entry and midday exit gets half-day hours and r
         ->comparison_notes->toContain('Kerja setengah hari');
 });
 
+test('general employee with only first in and first out gets whole-hour work without lateness', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Production']);
+    $jabatan = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-19',
+            'status' => 'present',
+            'first_in' => '08:10',
+            'first_out' => '12:40',
+            'second_in' => null,
+            'second_out' => null,
+            'overtime_in' => null,
+            'overtime_out' => null,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->status->toBe('present')
+        ->worked_hours->toBe('4.0')
+        ->worked_days->toBe('1.0')
+        ->late_minutes->toBe(0)
+        ->late_penalty_hours->toBeNull()
+        ->early_leave_minutes->toBe(0)
+        ->requires_review->toBeTrue()
+        ->comparison_notes->toContain('dibulatkan ke bawah ke jam penuh tanpa keterlambatan');
+});
+
+test('non-security profiles with only three punches require review', function (
+    string $profile,
+    string $departmentName,
+    string $positionName,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => $departmentName]);
+    $jabatan = Jabatan::factory()->create(['name' => $positionName]);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-19',
+            'status' => 'present',
+            'first_in' => '08:00',
+            'first_out' => '11:00',
+            'second_in' => '12:00',
+            'second_out' => null,
+            'overtime_in' => null,
+            'overtime_out' => null,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->schedule_profile->toBe($profile)
+        ->effective_punch_count->toBe(3)
+        ->has_missing_punch->toBeTrue()
+        ->requires_review->toBeTrue();
+})->with([
+    'general' => ['general', 'Production', 'General Worker'],
+    'qc aging' => ['qc_aging', 'Quality', 'QC Aging'],
+]);
+
+test('general night shift uses the new 23:00 break shift without counting 23:04 as late', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Production']);
+    $jabatan = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-19',
+            'status' => 'present',
+            'first_in' => '19:37',
+            'first_out' => '23:04',
+            'second_in' => '23:51',
+            'second_out' => '08:03',
+            'overtime_in' => null,
+            'overtime_out' => null,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->shift->toBe('night')
+        ->status->toBe('present')
+        ->worked_hours->toBe('8.0')
+        ->overtime_hours->toBe('3.0')
+        ->late_minutes->toBe(0)
+        ->late_penalty_hours->toBeNull()
+        ->night_shift_allowance->toBe('1.0')
+        ->requires_review->toBeFalse();
+});
+
 test('qc aging counts lateness and actual work before second out sixteen', function () {
     $admin = User::factory()->create(['role' => 5]);
     $department = Department::factory()->create(['name' => 'Quality']);
@@ -553,10 +670,47 @@ test('qc aging counts lateness and actual work before second out sixteen', funct
     expect($record)
         ->schedule_profile->toBe('qc_aging')
         ->status->toBe('late')
-        ->worked_hours->toBe('0.5')
+        ->worked_hours->toBe('4.0')
         ->overtime_hours->toBe('0.0')
-        ->late_minutes->toBe(240)
-        ->late_penalty_hours->toBe(4)
+        ->late_minutes->toBe(180)
+        ->late_penalty_hours->toBe(3)
+        ->early_leave_minutes->toBe(0);
+});
+
+test('qc aging counts second out one minute before sixteen as one hour late', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Quality']);
+    $jabatan = Jabatan::factory()->create(['name' => 'QC Aging']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-19',
+            'status' => 'present',
+            'first_in' => '07:42',
+            'first_out' => '11:01',
+            'second_in' => '11:53',
+            'second_out' => '15:59',
+            'overtime_in' => '16:59',
+            'overtime_out' => '20:38',
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->schedule_profile->toBe('qc_aging')
+        ->status->toBe('late')
+        ->worked_hours->toBe('7.0')
+        ->overtime_hours->toBe('2.5')
+        ->late_minutes->toBe(1)
+        ->late_penalty_hours->toBe(1)
         ->early_leave_minutes->toBe(0);
 });
 
@@ -594,7 +748,7 @@ test('qc aging second out band keeps eight regular hours and subtracts one overt
         ->requires_review->toBeFalse();
 });
 
-test('qc aging counts checkout before seventeen as late without overtime', function () {
+test('qc aging treats checkout at sixteen twenty nine as on time without overtime', function () {
     $admin = User::factory()->create(['role' => 5]);
     $department = Department::factory()->create(['name' => 'Quality']);
     $jabatan = Jabatan::factory()->create(['name' => 'QC Aging']);
@@ -622,10 +776,10 @@ test('qc aging counts checkout before seventeen as late without overtime', funct
         ->firstOrFail();
 
     expect($record)
-        ->status->toBe('late')
+        ->status->toBe('present')
         ->worked_hours->toBe('7.0')
-        ->late_minutes->toBe(31)
-        ->late_penalty_hours->toBe(1)
+        ->late_minutes->toBe(0)
+        ->late_penalty_hours->toBeNull()
         ->requires_review->toBeFalse();
 });
 
@@ -665,7 +819,7 @@ test('qc aging night second out band subtracts one overtime hour from rounded ov
         ->night_shift_allowance->toBe('1.0');
 });
 
-test('qc aging night checkout before five is late without overtime', function () {
+test('qc aging night checkout at four twenty nine is on time without overtime', function () {
     $admin = User::factory()->create(['role' => 5]);
     $department = Department::factory()->create(['name' => 'Quality']);
     $jabatan = Jabatan::factory()->create(['name' => 'QC Aging']);
@@ -693,11 +847,11 @@ test('qc aging night checkout before five is late without overtime', function ()
         ->firstOrFail();
 
     expect($record)
-        ->status->toBe('late')
+        ->status->toBe('present')
         ->worked_hours->toBe('7.0')
         ->overtime_hours->toBe('0.0')
-        ->late_minutes->toBe(31)
-        ->late_penalty_hours->toBe(1)
+        ->late_minutes->toBe(0)
+        ->late_penalty_hours->toBeNull()
         ->night_shift_allowance->toBe('0.0')
         ->requires_review->toBeFalse();
 });
@@ -733,8 +887,8 @@ test('qc aging night second out before four is counted as lateness', function ()
         ->shift->toBe('night')
         ->status->toBe('late')
         ->worked_hours->toBe('6.0')
-        ->late_minutes->toBe(71)
-        ->late_penalty_hours->toBe(2)
+        ->late_minutes->toBe(11)
+        ->late_penalty_hours->toBe(1)
         ->night_shift_allowance->toBe('0.0');
 });
 

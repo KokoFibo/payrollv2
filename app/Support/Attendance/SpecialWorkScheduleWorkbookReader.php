@@ -90,6 +90,11 @@ class SpecialWorkScheduleWorkbookReader
             $xpath = new DOMXPath($worksheet);
             $rows = [];
             $headerMap = null;
+            $period = [
+                'name' => '',
+                'starts_on' => '',
+                'ends_on' => '',
+            ];
 
             foreach ($xpath->query('//*[local-name()="sheetData"]/*[local-name()="row"]') as $row) {
                 if (! $row instanceof DOMElement) {
@@ -98,18 +103,30 @@ class SpecialWorkScheduleWorkbookReader
 
                 $rowNumber = (int) $row->getAttribute('r');
                 $values = $this->rowValues($xpath, $row, $sharedStrings);
+                $this->capturePeriodMetadata($values, $period);
 
                 if ($headerMap === null) {
                     $candidateHeaders = $this->headerMap($values);
 
-                    if ($this->hasRequiredHeaders($candidateHeaders)) {
+                    if (
+                        $this->hasRequiredHeaders($candidateHeaders)
+                        || (
+                            $this->hasScheduleHeaders($candidateHeaders)
+                            && $this->hasPeriodMetadata($period)
+                        )
+                    ) {
                         $headerMap = $candidateHeaders;
                     }
 
                     continue;
                 }
 
-                $schedule = $this->scheduleRow($values, $headerMap, $rowNumber);
+                $schedule = $this->scheduleRow(
+                    $values,
+                    $headerMap,
+                    $rowNumber,
+                    $period,
+                );
 
                 if ($schedule !== null) {
                     $rows[] = $schedule;
@@ -138,8 +155,7 @@ class SpecialWorkScheduleWorkbookReader
         string $workbookXml,
         string $relationshipsXml,
         string $sheetName,
-    ): string
-    {
+    ): string {
         $workbook = $this->loadXml($workbookXml);
         $workbookXPath = new DOMXPath($workbook);
         $sheet = null;
@@ -321,6 +337,81 @@ class SpecialWorkScheduleWorkbookReader
     }
 
     /**
+     * @param  array<string, string>  $headerMap
+     */
+    private function hasScheduleHeaders(array $headerMap): bool
+    {
+        foreach ([
+            'schedule_profile',
+            'shift',
+            'check_in',
+            'check_out',
+            'standard_work_hours',
+            'expected_punch_count',
+        ] as $requiredHeader) {
+            if (! isset($headerMap[$requiredHeader])) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  array<string, string>  $values
+     * @param  array{name: string, starts_on: string, ends_on: string}  $period
+     */
+    private function capturePeriodMetadata(array $values, array &$period): void
+    {
+        $labels = [
+            'namaperiode' => 'name',
+            'tanggalmulai' => 'starts_on',
+            'tanggalselesai' => 'ends_on',
+        ];
+
+        foreach ($values as $column => $value) {
+            $key = $labels[$this->normalizeHeader($value)] ?? null;
+
+            if ($key === null) {
+                continue;
+            }
+
+            $valueColumn = $this->nextColumn($column);
+            $period[$key] = trim($values[$valueColumn] ?? '');
+        }
+    }
+
+    /**
+     * @param  array{name: string, starts_on: string, ends_on: string}  $period
+     */
+    private function hasPeriodMetadata(array $period): bool
+    {
+        return $period['name'] !== ''
+            && $period['starts_on'] !== ''
+            && $period['ends_on'] !== '';
+    }
+
+    private function nextColumn(string $column): string
+    {
+        $index = 0;
+
+        foreach (str_split($column) as $character) {
+            $index = ($index * 26) + ord($character) - 64;
+        }
+
+        $index++;
+        $next = '';
+
+        while ($index > 0) {
+            $remainder = ($index - 1) % 26;
+            $next = chr(65 + $remainder).$next;
+            $index = intdiv($index - 1, 26);
+        }
+
+        return $next;
+    }
+
+    /**
      * @param  array<string, string>  $values
      * @param  array<string, string>  $headerMap
      * @return array{
@@ -345,14 +436,32 @@ class SpecialWorkScheduleWorkbookReader
      *     notes: string
      * }|null
      */
-    private function scheduleRow(array $values, array $headerMap, int $rowNumber): ?array
-    {
+    private function scheduleRow(
+        array $values,
+        array $headerMap,
+        int $rowNumber,
+        array $period,
+    ): ?array {
         $value = fn (string $key): string => trim(
             $values[$headerMap[$key] ?? ''] ?? '',
         );
-        $name = $value('name');
-        $startsOn = $value('starts_on');
-        $endsOn = $value('ends_on');
+
+        if (
+            $value('schedule_profile') === ''
+            && $value('shift') === ''
+            && $value('check_in') === ''
+            && $value('check_out') === ''
+        ) {
+            return null;
+        }
+
+        $name = $value('name') !== '' ? $value('name') : $period['name'];
+        $startsOn = $value('starts_on') !== ''
+            ? $value('starts_on')
+            : $period['starts_on'];
+        $endsOn = $value('ends_on') !== ''
+            ? $value('ends_on')
+            : $period['ends_on'];
 
         if ($name === '' && $startsOn === '' && $endsOn === '') {
             return null;

@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class SpecialWorkScheduleController extends Controller
 {
@@ -173,6 +174,15 @@ class SpecialWorkScheduleController extends Controller
         ]);
         $breaks = $validated['breaks'] ?? [];
         unset($validated['breaks']);
+
+        if (
+            in_array($validated['schedule_profile'], ['general', 'qc_aging'], true)
+            && $breaks === []
+        ) {
+            throw ValidationException::withMessages([
+                'breaks' => 'Jadwal Produksi/Umum dan QC Aging wajib memiliki minimal satu kelompok istirahat.',
+            ]);
+        }
 
         return [$validated, $breaks];
     }

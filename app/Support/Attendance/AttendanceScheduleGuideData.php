@@ -231,7 +231,7 @@ class AttendanceScheduleGuideData
                     [
                         'title' => 'Hanya dua punch sampai istirahat',
                         'value' => 'Jam kerja sementara',
-                        'description' => 'Jika punch berhenti pada area istirahat, first in dan first out tetap disimpan. Jam kerja dihitung dari selisih keduanya dan dibulatkan ke bawah per 30 menit, tanpa keterlambatan, lalu record wajib review.',
+                        'description' => 'Jika hanya tersedia first in dan first out sampai area istirahat, jam kerja dihitung dari selisihnya dan selalu dibulatkan ke bawah ke jam penuh. Tidak ada hasil 0,5 jam, tidak dihitung terlambat, dan record wajib review.',
                     ],
                     [
                         'title' => 'Pemetaan ambigu',
@@ -269,6 +269,11 @@ class AttendanceScheduleGuideData
                         'description' => 'Second out pada QC Aging Minggu-Jumat wajib tersedia. Jika kosong, record tetap disimpan sebagai review dan tidak boleh dianggap selesai.',
                     ],
                     [
+                        'title' => 'QC Aging checkout',
+                        'value' => '16:00 / 04:00',
+                        'description' => 'Batas checkout QC Aging Minggu-Jumat adalah 16:00 untuk shift pagi dan 04:00 untuk shift malam. Checkout 15:59 hanya 1 menit lebih awal sehingga penaltinya 1 jam.',
+                    ],
+                    [
                         'title' => 'Security pulang lebih awal',
                         'value' => 'Bukan keterlambatan',
                         'description' => 'Pulang lebih awal Security tidak menambah menit keterlambatan, tetapi tetap mempengaruhi syarat bonus shift malam.',
@@ -289,9 +294,9 @@ class AttendanceScheduleGuideData
                         'description' => 'Jam kerja reguler mengikuti batas maksimal shift setelah checkout tersedia. Kelebihan setelah jam pulang dihitung lembur.',
                     ],
                     [
-                        'title' => 'QC Aging shift pagi sebelum 16:00',
-                        'value' => 'Jam aktual',
-                        'description' => 'Jika second out sebelum 16:00, jam kerja dihitung dari first in sampai second out dikurangi jam istirahat, lalu dibulatkan ke bawah per 30 menit.',
+                        'title' => 'QC Aging kelompok 1',
+                        'value' => 'Kerja 7 jam',
+                        'description' => 'Second out pagi sebelum 17:00 atau malam sebelum 05:00 termasuk kelompok 1 dan dihitung bekerja 7 jam. Jika pasangan overtime tersedia, maksimal 1 jam dipindahkan dari OT ke jam kerja tanpa melewati batas maksimum shift.',
                     ],
                     [
                         'title' => 'QC Aging selain kondisi khusus',
@@ -299,9 +304,9 @@ class AttendanceScheduleGuideData
                         'description' => 'Jam kerja reguler mengikuti standar jadwal. Overtime dihitung terpisah sesuai aturan QC Aging.',
                     ],
                     [
-                        'title' => 'Punch wajib tidak lengkap',
-                        'value' => 'Review',
-                        'description' => 'Produksi/Umum dan QC Aging wajib memiliki first in, first out, second in, dan second out. Security wajib memiliki punch masuk dan keluar.',
+                        'title' => 'Kurang dari 4 punch',
+                        'value' => 'Wajib review',
+                        'description' => 'Produksi/Umum dan QC Aging wajib memiliki first in, first out, second in, dan second out. Jika salah satu dari empat punch tersebut kosong, record wajib review. Security hanya wajib memiliki punch masuk dan keluar.',
                     ],
                 ],
             ],
@@ -320,8 +325,8 @@ class AttendanceScheduleGuideData
                     ],
                     [
                         'title' => 'QC Aging shift pagi',
-                        'value' => '17:00 / 18:00',
-                        'description' => 'Tanpa pasangan overtime, lembur dihitung mulai 17:00. Dengan pasangan overtime, perhitungan dimulai 18:00.',
+                        'value' => 'Berdasarkan overtime in',
+                        'description' => 'Lembur dihitung dari overtime in sampai overtime out, lalu dibulatkan ke slot 30 menit. Bukan selalu dimulai pukul 18:00 atau dipaksa mulai setelah jam pulang reguler.',
                     ],
                     [
                         'title' => 'QC Aging shift malam',
@@ -330,8 +335,8 @@ class AttendanceScheduleGuideData
                     ],
                     [
                         'title' => 'QC Aging band khusus',
-                        'value' => '16:00-16:29 / 04:00-04:29',
-                        'description' => 'Jika pasangan overtime tersedia, lembur dikurangi 1 jam pada band ini. Second out 16:30 atau 04:30 dan seterusnya tidak mengurangi lembur.',
+                        'value' => '< 17:00 / < 05:00',
+                        'description' => 'Kelompok 1 pagi adalah second out sebelum 17:00 dan kelompok 1 malam adalah sebelum 05:00. Kerja dasar 7 jam. Jika pasangan OT tersedia, maksimal 1 jam dipindahkan dari OT ke kerja; jam kerja dibatasi maksimum shift dan sisa OT tetap OT. Mulai 17:00 atau 05:00 masuk kelompok 2 dan dihitung normal.',
                     ],
                     [
                         'title' => 'Security Sabtu malam',
@@ -515,8 +520,8 @@ class AttendanceScheduleGuideData
             }
 
             return $shift === 'day'
-                ? '08:00-17:00. Second out 16:00-16:29 memotong OT 1 jam. Mulai 16:30 jam kerja 8 jam dan OT tetap.'
-                : '20:00-05:00. SO 04:00-04:29 memotong OT 1 jam. Mulai 04:30 OT tetap. OT in dibulatkan ke slot 30 menit berikutnya. Bonus malam tidak diberikan jika pulang sebelum 05:00.';
+                ? '08:00-17:00. OT dihitung dari overtime in. Second out sebelum 17:00 dihitung kerja 7 jam; OT dapat mensubsidi maksimal 1 jam kerja. Mulai 17:00 dihitung normal.'
+                : '20:00-05:00. Second out sebelum 05:00 dihitung kerja 7 jam; OT dapat mensubsidi maksimal 1 jam kerja. Mulai 05:00 dihitung normal. OT in dibulatkan ke slot 30 menit berikutnya. Bonus malam tidak diberikan jika terlambat atau pulang sebelum 05:00.';
         }
 
         return 'Lembur dihitung setelah jam pulang.';

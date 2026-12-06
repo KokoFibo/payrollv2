@@ -87,7 +87,7 @@ test('national holidays are listed by start date ascending', function () {
 test('regular work schedule breaks match the final yifang workbook', function () {
     $expected = [
         'general:sunday_thursday:day' => ['11:00-12:00', '11:30-12:30', '12:00-13:00'],
-        'general:sunday_thursday:night' => ['23:30-00:00', '23:30-00:30', '00:00-01:00'],
+        'general:sunday_thursday:night' => ['23:00-00:00', '23:30-00:30', '00:00-01:00'],
         'general:friday:day' => ['11:30-13:00'],
         'general:friday:night' => ['23:00-00:00', '23:30-00:30', '00:00-01:00'],
         'general:saturday:day' => ['11:00-12:00', '11:30-12:30', '12:00-13:00'],
@@ -220,6 +220,9 @@ test('developer can create update and delete special work schedules', function (
             'check_out_day_offset' => 0,
             'standard_work_hours' => 8,
             'expected_punch_count' => 4,
+            'breaks' => [
+                ['break_out' => '11:00', 'break_in' => '12:00'],
+            ],
             'notes' => 'Jam kerja Ramadan.',
         ])
         ->assertRedirect();

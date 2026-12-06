@@ -307,6 +307,8 @@ class DeveloperSettingsController extends Controller
             'scheduleGuide' => [
                 'filename' => AttendanceScheduleGuideController::TemplateFilename,
                 'downloadAvailable' => AttendanceScheduleGuideController::templateAvailable(),
+                'ramadanFilename' => AttendanceScheduleGuideController::RamadanTemplateFilename,
+                'ramadanDownloadAvailable' => AttendanceScheduleGuideController::ramadanTemplateAvailable(),
             ],
             'attendanceBulkOptions' => [
                 'companies' => $companyOptions,
