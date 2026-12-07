@@ -15,6 +15,7 @@ use App\Models\SpecialWorkSchedule;
 use App\Support\Attendance\AttendanceAnomalyScanner;
 use App\Support\Attendance\AttendanceManualHoursSettings;
 use App\Support\Attendance\AttendanceMonthlySummaryService;
+use App\Support\Attendance\AttendancePolicySettings;
 use App\Support\Attendance\AttendanceRecordEditor;
 use App\Support\Attendance\AttendanceScheduleGuideData;
 use App\Support\Attendance\NationalHolidayResolver;
@@ -33,6 +34,10 @@ use Throwable;
 
 class AttendanceController extends Controller
 {
+    public function __construct(
+        private AttendancePolicySettings $attendancePolicySettings,
+    ) {}
+
     private const SORT_COLUMNS = [
         'employee.nip' => 'employees.nip',
         'employee.name' => 'employees.nama',
@@ -1026,7 +1031,7 @@ class AttendanceController extends Controller
         $fields = [];
         $firstInMinutes = $this->timeInMinutes($record->first_in);
         $expectedCheckInMinutes = $this->timeInMinutes($record->expected_check_in);
-        $toleranceMinutes = (int) config('attendance.tolerance_minutes', 3);
+        $toleranceMinutes = $this->attendancePolicySettings->toleranceMinutes();
 
         if (
             preg_match('/Terlambat masuk \d+ menit\./iu', $notes) === 1
