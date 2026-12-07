@@ -51,5 +51,7 @@ test('attendance schedule guide workbook contains the QC aging rules', function 
         ->toContain('Mulai 05:00 adalah kelompok 2 normal')
         ->toContain('Jangan memaksa lembur mulai 17:00 atau 18:00')
         ->toContain('Shift malam pulang sebelum 05:00 tidak mendapat bonus')
-        ->toContain('Jika salah satunya kosong, record wajib review');
+        ->toContain('Jika salah satunya kosong, record wajib review')
+        ->toContain('mengikuti pengaturan Toleransi keterlambatan attendance')
+        ->not->toContain('Keterlambatan sampai 3 menit');
 });

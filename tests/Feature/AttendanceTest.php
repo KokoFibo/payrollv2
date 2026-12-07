@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\PayrollMethod;
+use App\Http\Controllers\Admin\AttendanceController;
 use App\Models\AdminVisibilitySetting;
 use App\Models\AttendanceRecord;
 use App\Models\CalendarOverride;
@@ -13,6 +14,7 @@ use App\Models\NationalHoliday;
 use App\Models\PayrollAuditLog;
 use App\Models\RegularWorkSchedule;
 use App\Models\User;
+use App\Support\Attendance\AttendancePolicySettings;
 use App\Support\Attendance\AttendanceScheduleResolver;
 use App\Support\Attendance\RegularWorkScheduleResolver;
 use Carbon\CarbonImmutable;
@@ -1884,6 +1886,69 @@ test('inline edit applies zero tolerance to the new first break shift', function
         ->late_minutes->toBe(1)
         ->late_penalty_hours->toBe(1)
         ->comparison_notes->toContain('Keluar istirahat 1 menit lebih awal.');
+});
+
+test('inline edit and late field markers use the developer attendance tolerance', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Production']);
+    $jabatan = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employee = Karyawan::factory()->create([
+        'nama' => 'Tolerance Employee',
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+    $settings = app(AttendancePolicySettings::class);
+
+    $settings->updateToleranceMinutes(5);
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-19',
+            'status' => 'present',
+            'first_in' => '08:05',
+            'first_out' => '11:30',
+            'second_in' => '12:30',
+            'second_out' => '17:00',
+            'overtime_in' => null,
+            'overtime_out' => null,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->status->toBe('present')
+        ->late_minutes->toBe(0)
+        ->late_penalty_hours->toBeNull();
+
+    $settings->updateToleranceMinutes(0);
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-19',
+            'status' => 'present',
+            'first_in' => '08:01',
+            'first_out' => '11:30',
+            'second_in' => '12:30',
+            'second_out' => '17:00',
+            'overtime_in' => null,
+            'overtime_out' => null,
+        ])
+        ->assertRedirect();
+
+    expect($record->refresh())
+        ->status->toBe('late')
+        ->late_minutes->toBe(1)
+        ->late_penalty_hours->toBe(1);
+
+    $controller = app(AttendanceController::class);
+    $latePunchFields = new ReflectionMethod($controller, 'latePunchFields');
+    $latePunchFields->setAccessible(true);
+
+    expect($latePunchFields->invoke($controller, $record->refresh()))
+        ->toBe(['first_in']);
 });
 
 test('inline edit reviews attendance when only one break punch exists', function () {

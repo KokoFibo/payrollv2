@@ -19,6 +19,7 @@ class AttendanceBreakRuleMatcher
         }
 
         $bestMatch = null;
+        $bestTotalDistance = null;
         $bestOutDistance = null;
         $bestInDistance = null;
 
@@ -33,12 +34,18 @@ class AttendanceBreakRuleMatcher
             $inDistance = $secondIn === null
                 ? $outDistance
                 : abs($secondIn->getTimestamp() - $expectedIn->getTimestamp());
+            $totalDistance = $outDistance + $inDistance;
 
             if (
-                $bestOutDistance === null
-                || $outDistance < $bestOutDistance
+                $bestTotalDistance === null
+                || $totalDistance < $bestTotalDistance
                 || (
-                    $outDistance === $bestOutDistance
+                    $totalDistance === $bestTotalDistance
+                    && ($bestOutDistance === null || $outDistance < $bestOutDistance)
+                )
+                || (
+                    $totalDistance === $bestTotalDistance
+                    && $outDistance === $bestOutDistance
                     && ($bestInDistance === null || $inDistance < $bestInDistance)
                 )
             ) {
@@ -47,6 +54,7 @@ class AttendanceBreakRuleMatcher
                     'out' => $expectedOut,
                     'in' => $expectedIn,
                 ];
+                $bestTotalDistance = $totalDistance;
                 $bestOutDistance = $outDistance;
                 $bestInDistance = $inDistance;
             }

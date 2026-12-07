@@ -63,3 +63,94 @@ it('matches a night break shift across midnight', function () {
         ->and($matched['out']->format('Y-m-d H:i'))->toBe('2026-11-23 23:00')
         ->and($matched['in']->format('Y-m-d H:i'))->toBe('2026-11-24 00:00');
 });
+
+it('chooses overlapping break shifts by combined first out and second in distance', function (
+    string $checkIn,
+    string $checkOut,
+    array $breakRules,
+    string $firstOut,
+    string $secondIn,
+    int $expectedSequence,
+    string $expectedOut,
+    string $expectedIn,
+) {
+    $schedule = new AttendanceSchedule(
+        profile: 'general',
+        profileLabel: 'Produksi / Umum',
+        shift: 'night',
+        expectedCheckIn: CarbonImmutable::parse($checkIn),
+        expectedCheckOut: CarbonImmutable::parse($checkOut),
+        standardWorkHours: 8,
+        isHolidayPay: false,
+        holidayName: null,
+        expectedPunchCount: 4,
+        requiresReview: false,
+        breakRules: $breakRules,
+    );
+
+    $matched = (new AttendanceBreakRuleMatcher)->match(
+        $schedule,
+        CarbonImmutable::parse($firstOut),
+        CarbonImmutable::parse($secondIn),
+    );
+
+    expect($matched['sequence'])->toBe($expectedSequence)
+        ->and($matched['out']->format('Y-m-d H:i'))->toBe($expectedOut)
+        ->and($matched['in']->format('Y-m-d H:i'))->toBe($expectedIn);
+})->with([
+    'wednesday 23:36 chooses pair ending 00:30' => [
+        '2026-11-18 20:00:00',
+        '2026-11-19 05:00:00',
+        [
+            ['out' => '23:00', 'in' => '00:00'],
+            ['out' => '23:30', 'in' => '00:30'],
+            ['out' => '00:00', 'in' => '01:00'],
+        ],
+        '2026-11-18 23:36:00',
+        '2026-11-19 00:23:00',
+        2,
+        '2026-11-18 23:30',
+        '2026-11-19 00:30',
+    ],
+    'wednesday 23:46 uses second in proximity' => [
+        '2026-11-18 20:00:00',
+        '2026-11-19 05:00:00',
+        [
+            ['out' => '23:00', 'in' => '00:00'],
+            ['out' => '23:30', 'in' => '00:30'],
+            ['out' => '00:00', 'in' => '01:00'],
+        ],
+        '2026-11-18 23:46:00',
+        '2026-11-19 00:19:00',
+        2,
+        '2026-11-18 23:30',
+        '2026-11-19 00:30',
+    ],
+    'friday 23:46 uses the same paired rule' => [
+        '2026-11-20 20:00:00',
+        '2026-11-21 05:00:00',
+        [
+            ['out' => '23:00', 'in' => '00:00'],
+            ['out' => '23:30', 'in' => '00:30'],
+            ['out' => '00:00', 'in' => '01:00'],
+        ],
+        '2026-11-20 23:46:00',
+        '2026-11-21 00:19:00',
+        2,
+        '2026-11-20 23:30',
+        '2026-11-21 00:30',
+    ],
+    'saturday 20:46 uses first pair returning 21:30' => [
+        '2026-11-21 17:00:00',
+        '2026-11-22 00:00:00',
+        [
+            ['out' => '20:30', 'in' => '21:30'],
+            ['out' => '21:00', 'in' => '22:00'],
+        ],
+        '2026-11-21 20:46:00',
+        '2026-11-21 21:19:00',
+        1,
+        '2026-11-21 20:30',
+        '2026-11-21 21:30',
+    ],
+]);
