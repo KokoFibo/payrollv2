@@ -81,10 +81,38 @@ return new class extends Migration
             $table->string('nama_kampus')->nullable();
             $table->timestamps();
         });
+
+        Schema::create('karyawan_employment_events', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('karyawan_id')->constrained('karyawans')->cascadeOnDelete();
+            $table->uuid('operation_id')->unique();
+            $table->string('event_type', 32);
+            $table->string('from_status', 32)->nullable();
+            $table->string('to_status', 32);
+            $table->date('previous_join_date')->nullable();
+            $table->date('previous_resigned_at')->nullable();
+            $table->date('previous_blacklisted_at')->nullable();
+            $table->date('effective_at');
+            $table->json('snapshot')->nullable();
+            $table->string('reason', 1000)->nullable();
+            $table->foreignId('changed_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->timestamp('changed_at');
+            $table->timestamp('undo_deadline_at')->nullable()->index();
+            $table->timestamp('undone_at')->nullable();
+            $table->foreignId('undone_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->string('integration_status', 32)->default('completed')->index();
+            $table->json('integration_response')->nullable();
+            $table->text('integration_error')->nullable();
+            $table->timestamps();
+
+            $table->index(['karyawan_id', 'changed_at']);
+            $table->index(['karyawan_id', 'event_type']);
+        });
     }
 
     public function down(): void
     {
+        Schema::dropIfExists('karyawan_employment_events');
         Schema::dropIfExists('karyawans');
     }
 };

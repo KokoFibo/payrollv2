@@ -103,7 +103,6 @@ class SpecialWorkScheduleWorkbookReader
 
                 $rowNumber = (int) $row->getAttribute('r');
                 $values = $this->rowValues($xpath, $row, $sharedStrings);
-                $this->capturePeriodMetadata($values, $period);
 
                 if ($headerMap === null) {
                     $candidateHeaders = $this->headerMap($values);
@@ -116,7 +115,11 @@ class SpecialWorkScheduleWorkbookReader
                         )
                     ) {
                         $headerMap = $candidateHeaders;
+
+                        continue;
                     }
+
+                    $this->capturePeriodMetadata($values, $period);
 
                     continue;
                 }

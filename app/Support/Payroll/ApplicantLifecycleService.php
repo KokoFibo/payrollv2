@@ -28,6 +28,12 @@ class ApplicantLifecycleService
             return $this->acceptance->accept($applicant, $actor);
         }
 
+        if ($applicant->recruitment_status === ApplicantStatus::Accepted) {
+            throw ValidationException::withMessages([
+                'status' => 'Applicant yang sudah diterima harus dibatalkan melalui fitur undo.',
+            ]);
+        }
+
         $oldStatus = $applicant->recruitment_status;
         $applicant->forceFill(['recruitment_status' => $status])->save();
 

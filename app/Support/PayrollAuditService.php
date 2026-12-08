@@ -16,11 +16,12 @@ class PayrollAuditService
 {
     public const EVENT_LABELS = [
         'employee_created' => 'Karyawan dibuat',
-        'employee_updated' => 'Data gaji karyawan diubah',
+        'employee_updated' => 'Data karyawan diubah',
         'employee_deleted' => 'Karyawan dihapus',
         'employee_migrated' => 'Data karyawan dimigrasikan',
         'applicant_status_updated' => 'Status applicant diubah',
         'applicant_accepted' => 'Applicant diterima menjadi karyawan',
+        'applicant_acceptance_undone' => 'Penerimaan applicant dibatalkan',
         'applicant_deleted' => 'Applicant dihapus',
         'attendance_created' => 'Attendance dibuat',
         'attendance_updated' => 'Attendance diubah',
@@ -45,6 +46,7 @@ class PayrollAuditService
     ];
 
     public const EMPLOYEE_FIELDS = [
+        'email' => 'Email',
         'status_karyawan' => 'Status karyawan',
         'tanggal_bergabung' => 'Tanggal bergabung',
         'tanggal_resigned' => 'Tanggal resigned',

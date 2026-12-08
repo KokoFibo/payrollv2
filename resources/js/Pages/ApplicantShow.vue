@@ -1,16 +1,37 @@
 <script setup>
-import { Head, Link } from "@inertiajs/vue3";
+import { Head, Link, router } from "@inertiajs/vue3";
+import { useConfirm } from "primevue/useconfirm";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
 import ApplicantFileGallery from "@/Components/Admin/ApplicantFileGallery.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 
-defineProps({
+const props = defineProps({
     applicant: { type: Object, required: true },
     statuses: { type: Array, required: true },
+    acceptance: { type: Object, default: null },
+    undoAcceptance: { type: Object, default: null },
 });
+
+const confirm = useConfirm();
 
 function display(value) {
     return value === null || value === undefined || value === "" ? "-" : value;
+}
+
+function confirmUndoAcceptance() {
+    confirm.require({
+        message: `Batalkan penerimaan ${props.applicant.nama}? Karyawan dan akun Presensi hasil acceptance akan dihapus.`,
+        header: "Undo penerimaan applicant",
+        icon: "pi pi-undo",
+        rejectLabel: "Batal",
+        acceptLabel: "Undo",
+        acceptClass: "p-button-warning",
+        accept: () => {
+            router.post(route("admin.applicants.undo-acceptance", props.applicant.id), {}, {
+                preserveScroll: true,
+            });
+        },
+    });
 }
 </script>
 
@@ -26,6 +47,7 @@ function display(value) {
             >
                 <template #actions>
                     <Tag :severity="applicant.status_severity">{{ applicant.status_label }}</Tag>
+                    <Button v-if="undoAcceptance" label="Undo Penerimaan" icon="pi pi-undo" severity="warn" outlined @click="confirmUndoAcceptance" />
                     <Link :href="route('admin.applicants.index')">
                         <Button label="Kembali" icon="pi pi-arrow-left" severity="secondary" outlined />
                     </Link>

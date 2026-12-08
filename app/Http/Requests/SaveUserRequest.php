@@ -11,7 +11,14 @@ class SaveUserRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->can('manage-users') ?? false;
+        $actor = $this->user();
+        $user = $this->route('user');
+
+        if (! $actor instanceof User || ! $actor->can('manage-users')) {
+            return false;
+        }
+
+        return ! $user instanceof User || $actor->canManageUser($user);
     }
 
     /**
@@ -36,7 +43,12 @@ class SaveUserRequest extends FormRequest
                 'min:0',
                 Rule::unique('users', 'username')->ignore($userId),
             ],
-            'role' => ['required', 'integer', 'exists:roles,id'],
+            'role' => [
+                'required',
+                'integer',
+                Rule::exists('roles', 'id'),
+                Rule::in($this->user()?->manageableRoleIds() ?? []),
+            ],
             'language' => ['required', Rule::in(['Id', 'En'])],
             'password' => [
                 $user instanceof User ? 'nullable' : 'required',

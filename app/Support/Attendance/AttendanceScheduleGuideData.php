@@ -214,6 +214,11 @@ class AttendanceScheduleGuideData
                         'description' => 'Punch dipilih dari area shift istirahat yang paling sesuai. Punch di jendela istirahat tidak boleh dipakai sebagai second out.',
                     ],
                     [
+                        'title' => 'QC Aging istirahat pagi',
+                        'value' => '11:00-11:59',
+                        'description' => 'Khusus QC Aging Minggu-Kamis dan Sabtu, first out dan second in pukul 11:00 sampai 11:59 dipetakan sebagai Istirahat 1 11:00-12:00. Mulai 12:00 memakai Istirahat 2 12:00-13:00. Jadwal dan pemetaan Jumat tidak diubah.',
+                    ],
+                    [
                         'title' => 'Second in',
                         'value' => 'Kembali dari istirahat',
                         'description' => 'Punch dipilih setelah first out dan dipasangkan dengan shift istirahat yang sama.',
@@ -326,12 +331,17 @@ class AttendanceScheduleGuideData
                     [
                         'title' => 'QC Aging shift pagi',
                         'value' => 'Berdasarkan overtime in',
-                        'description' => 'Lembur dihitung dari overtime in sampai overtime out, lalu dibulatkan ke slot 30 menit. Bukan selalu dimulai pukul 18:00 atau dipaksa mulai setelah jam pulang reguler.',
+                        'description' => 'Lembur dihitung dari overtime in sampai overtime out, lalu dibulatkan ke slot 30 menit. Bukan selalu dimulai pukul 18:00 atau dipaksa mulai setelah jam pulang reguler. Jika second out juga melewati jam pulang, bagian second out dan pasangan OT dihitung terpisah.',
                     ],
                     [
                         'title' => 'QC Aging shift malam',
                         'value' => '05:00 dan slot 30 menit',
-                        'description' => 'Tanpa pasangan overtime, lembur dimulai 05:00. Dengan pasangan, overtime in dibulatkan ke slot 30 menit berikutnya berdasarkan toleransi.',
+                        'description' => 'Tanpa pasangan overtime, lembur dimulai 05:00. Dengan pasangan, overtime in dibulatkan ke slot 30 menit berikutnya berdasarkan toleransi. Jika second out juga melewati jam pulang, bagian second out dan pasangan OT dihitung terpisah.',
+                    ],
+                    [
+                        'title' => 'QC Aging Sabtu',
+                        'value' => 'Pagi 15:00 / malam 03:00',
+                        'description' => 'Second out setelah batas kerja Sabtu dihitung lembur. Pasangan overtime in sampai overtime out dihitung terpisah. Jeda antara second out dan overtime in tidak dihitung dan waktu yang tumpang tindih tidak dihitung dua kali.',
                     ],
                     [
                         'title' => 'QC Aging band khusus',
@@ -515,8 +525,8 @@ class AttendanceScheduleGuideData
         if ($profile === 'qc_aging') {
             if ($dayType === 'saturday') {
                 return $shift === 'day'
-                    ? '08:00-15:00. Lembur mulai 15:00. Keterlambatan dan pulang awal diperhitungkan.'
-                    : '17:00-00:00. Lembur mulai 00:00. Bonus malam tidak berlaku jika pulang sebelum 00:00.';
+                    ? '08:00-15:00. Second out setelah 15:00 dihitung lembur. Pasangan OT dihitung terpisah dan jeda antar segmen tidak dihitung.'
+                    : '20:00-03:00. Second out setelah 03:00 dihitung lembur. Pasangan OT dihitung terpisah dan jeda antar segmen tidak dihitung. Bonus malam tidak berlaku jika pulang sebelum 03:00.';
             }
 
             return $shift === 'day'

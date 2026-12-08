@@ -62,6 +62,28 @@ test('non payroll employee updates do not create audit logs', function () {
     expect(PayrollAuditLog::query()->count())->toBe(0);
 });
 
+test('employee email changes are recorded in payroll history', function () {
+    $admin = User::factory()->create(['role' => 6]);
+    $employee = Karyawan::factory()->create([
+        'nip' => 3002,
+        'email' => 'old.employee@example.com',
+    ]);
+
+    $this->actingAs($admin);
+    $employee->update(['email' => 'new.employee@example.com']);
+
+    $auditLog = PayrollAuditLog::query()->firstOrFail();
+    $change = collect($auditLog->changes)->firstWhere('field', 'email');
+
+    expect($auditLog->event_type)->toBe('employee_updated');
+    expect($change)->toMatchArray([
+        'field' => 'email',
+        'label' => 'Email',
+        'old' => 'old.employee@example.com',
+        'new' => 'new.employee@example.com',
+    ]);
+});
+
 test('payroll period and payroll setting changes are audited', function () {
     $superAdmin = User::factory()->create(['role' => 7]);
     $period = PayrollPeriod::factory()->create([

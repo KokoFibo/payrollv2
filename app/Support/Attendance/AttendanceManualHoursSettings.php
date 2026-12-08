@@ -15,7 +15,7 @@ class AttendanceManualHoursSettings
             self::CACHE_KEY,
             now()->addMinutes(10),
             fn (): bool => (bool) (
-                AdminVisibilitySetting::query()->value('attendance_manual_hours_enabled')
+                AdminVisibilitySetting::current()->attendance_manual_hours_enabled
                 ?? false
             ),
         );
@@ -23,10 +23,9 @@ class AttendanceManualHoursSettings
 
     public function updateEnabled(bool $enabled): void
     {
-        AdminVisibilitySetting::query()->updateOrCreate(
-            ['id' => 1],
-            ['attendance_manual_hours_enabled' => $enabled],
-        );
+        $setting = AdminVisibilitySetting::current();
+        $setting->attendance_manual_hours_enabled = $enabled;
+        $setting->save();
 
         Cache::forget(self::CACHE_KEY);
     }

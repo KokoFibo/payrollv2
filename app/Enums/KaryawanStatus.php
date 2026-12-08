@@ -57,4 +57,12 @@ enum KaryawanStatus: string
             default => false,
         };
     }
+
+    public function supportsEmailChange(): bool
+    {
+        return match ($this) {
+            self::Pkwt, self::Pkwtt, self::Dirumahkan => true,
+            self::Resigned, self::Blacklist => false,
+        };
+    }
 }

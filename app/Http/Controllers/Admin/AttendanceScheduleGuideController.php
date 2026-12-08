@@ -17,12 +17,11 @@ class AttendanceScheduleGuideController extends Controller
     public const RamadanTemplateFilename = 'Template Upload Jadwal Ramadan.xlsx';
 
     public const TemplateAssets = [
-        'attendance-schedule-guide-v15.part01.b64',
-        'attendance-schedule-guide-v15.part02.b64',
-        'attendance-schedule-guide-v15.part03.b64',
-        'attendance-schedule-guide-v15.part04.b64',
-        'attendance-schedule-guide-v15.part05.b64',
-        'attendance-schedule-guide-v15.part06.b64',
+        'attendance-schedule-guide-v18.part01.b64',
+        'attendance-schedule-guide-v18.part02.b64',
+        'attendance-schedule-guide-v18.part03.b64',
+        'attendance-schedule-guide-v18.part04.b64',
+        'attendance-schedule-guide-v18.part05.b64',
     ];
 
     public const RamadanTemplateAssets = [

@@ -178,13 +178,20 @@ function roleSeverity(role) {
                         <Column header="Aksi" style="width: 110px">
                             <template #body="{ data }">
                                 <div class="flex justify-end gap-1">
-                                    <Button icon="pi pi-pencil" text rounded severity="secondary" @click="openEdit(data)" />
+                                    <Button
+                                        icon="pi pi-pencil"
+                                        text
+                                        rounded
+                                        severity="secondary"
+                                        :disabled="!data.can_manage"
+                                        @click="openEdit(data)"
+                                    />
                                     <Button
                                         icon="pi pi-trash"
                                         text
                                         rounded
                                         severity="danger"
-                                        :disabled="data.is_current_user"
+                                        :disabled="data.is_current_user || !data.can_manage"
                                         @click="removeUser(data)"
                                     />
                                 </div>

@@ -42,4 +42,15 @@ return [
         'timeout' => (int) env('GEMINI_TIMEOUT', 45),
     ],
 
+    'presensi_internal' => [
+        'base_url' => env('PRESENSI_INTERNAL_URL', 'http://127.0.0.1:8001/api/v1'),
+        'token' => env('PRESENSI_INTERNAL_TOKEN'),
+        'timeout' => (int) env('PRESENSI_INTERNAL_TIMEOUT', 30),
+    ],
+
+    'attendance_api' => [
+        'secret' => env('ATTENDANCE_SHARED_SECRET'),
+        'source_uuid' => env('PRESENSI_API_SOURCE_UUID'),
+    ],
+
 ];

@@ -1,0 +1,452 @@
+<?php
+
+namespace App\Support\Payroll;
+
+use App\Enums\KaryawanStatus;
+use App\Models\ApplicantAcceptanceEvent;
+use App\Models\ApplicantData;
+use App\Models\Karyawan;
+use App\Models\KaryawanEmploymentEvent;
+use App\Models\User;
+use App\Support\PayrollCompanyContext;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
+
+class KaryawanEmploymentService
+{
+    public const UNDO_HOURS = 6;
+
+    public function __construct(
+        private readonly PayrollCompanyContext $company,
+        private readonly PayrollService $payrollService,
+    ) {}
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function snapshot(Karyawan $employee): array
+    {
+        $employee->loadMissing(['company', 'directorate', 'department', 'jabatan', 'jobGrade']);
+
+        return [
+            'nip' => $employee->nip,
+            'name' => $employee->nama,
+            'email' => $employee->email,
+            'hp' => $employee->hp,
+            'telepon' => $employee->telepon,
+            'status' => $employee->status_karyawan?->value,
+            'join_date' => $employee->tanggal_bergabung?->toDateString(),
+            'resigned_at' => $employee->tanggal_resigned?->toDateString(),
+            'blacklisted_at' => $employee->tanggal_blacklist?->toDateString(),
+            'organization' => [
+                'company' => $employee->company?->name,
+                'directorate' => $employee->directorate?->name,
+                'department' => $employee->department?->name,
+                'jabatan' => $employee->jabatan?->name,
+                'job_grade' => $employee->jobGrade?->grade,
+            ],
+            'employment' => [
+                'outsource' => $employee->outsource?->value,
+                'payroll_method' => $employee->metode_penggajian?->value,
+            ],
+            'compensation' => [
+                'gaji_pokok' => $employee->gaji_pokok,
+                'gaji_tetap' => $employee->gaji_tetap,
+                'gaji_overtime' => $employee->gaji_overtime,
+                'gaji_shift_malam_satpam' => $employee->gaji_shift_malam_satpam,
+                'tunjangan_jabatan' => $employee->tunjangan_jabatan,
+                'tunjangan_bahasa' => $employee->tunjangan_bahasa,
+                'tunjangan_skill' => $employee->tunjangan_skill,
+                'tunjangan_lembur_sabtu' => $employee->tunjangan_lembur_sabtu,
+                'tunjangan_lama_kerja' => $employee->tunjangan_lama_kerja,
+                'tunjangan_housing' => $employee->tunjangan_housing,
+                'iuran_air' => $employee->iuran_air,
+                'denda' => $employee->denda,
+                'iuran_locker' => $employee->iuran_locker,
+                'gaji_bpjs' => $employee->gaji_bpjs,
+            ],
+        ];
+    }
+
+    public function recordStatusChange(
+        Karyawan $employee,
+        KaryawanStatus $previousStatus,
+        CarbonImmutable $previousJoinDate,
+        ?CarbonImmutable $previousResignedAt,
+        ?CarbonImmutable $previousBlacklistedAt,
+        ?string $previousEmail,
+        User $actor,
+        array $snapshot,
+    ): KaryawanEmploymentEvent {
+        $currentStatus = $employee->status_karyawan;
+
+        if (! in_array($currentStatus, [KaryawanStatus::Resigned, KaryawanStatus::Blacklist], true)) {
+            throw new RuntimeException('Status perubahan employment tidak valid.');
+        }
+
+        $changedAt = now();
+        $event = KaryawanEmploymentEvent::query()->create([
+            'karyawan_id' => $employee->id,
+            'operation_id' => (string) Str::uuid(),
+            'event_type' => 'status_changed',
+            'from_status' => $previousStatus->value,
+            'to_status' => $currentStatus->value,
+            'previous_join_date' => $previousJoinDate->toDateString(),
+            'previous_resigned_at' => $previousResignedAt?->toDateString(),
+            'previous_blacklisted_at' => $previousBlacklistedAt?->toDateString(),
+            'effective_at' => ($currentStatus === KaryawanStatus::Blacklist
+                ? $employee->tanggal_blacklist
+                : $employee->tanggal_resigned)->toDateString(),
+            'snapshot' => $snapshot,
+            'reason' => 'Perubahan status melalui form karyawan',
+            'changed_by' => $actor->id,
+            'changed_at' => $changedAt,
+            'undo_deadline_at' => $changedAt->copy()->addHours(self::UNDO_HOURS),
+            'integration_status' => 'pending',
+        ]);
+
+        try {
+            $response = $this->client()->post('/internal/employees/deactivate', [
+                'operation_id' => $event->operation_id,
+                'payroll_company_code' => $this->companyCode(),
+                'db_code' => $this->companyCode(),
+                'nip' => $employee->nip,
+                'old_email' => $previousEmail,
+                'email' => $employee->email,
+                'status' => $currentStatus === KaryawanStatus::Blacklist ? 'blacklist' : 'resigned',
+                'date' => ($currentStatus === KaryawanStatus::Blacklist
+                    ? $employee->tanggal_blacklist
+                    : $employee->tanggal_resigned)?->toDateString(),
+            ])->throw()->json();
+        } catch (RequestException $exception) {
+            throw ValidationException::withMessages([
+                'status_karyawan' => (string) (
+                    $exception->response->json('message')
+                    ?? 'Layanan PresensiDB menolak penonaktifan akun.'
+                ),
+            ]);
+        } catch (ConnectionException) {
+            throw ValidationException::withMessages([
+                'status_karyawan' => 'Layanan PresensiDB tidak dapat dihubungi. Perubahan status dibatalkan.',
+            ]);
+        } catch (RuntimeException $exception) {
+            throw ValidationException::withMessages([
+                'status_karyawan' => $exception->getMessage(),
+            ]);
+        }
+
+        $event->update([
+            'integration_status' => 'completed',
+            'integration_response' => $response,
+        ]);
+
+        return $event->refresh();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function syncEmailChange(
+        Karyawan $employee,
+        ?string $oldEmail,
+        string $newEmail,
+    ): array {
+        try {
+            return $this->client()->post('/internal/employees/update-email', [
+                'operation_id' => (string) Str::uuid(),
+                'db_code' => $this->companyCode(),
+                'nip' => $employee->nip,
+                'old_email' => $oldEmail,
+                'new_email' => $newEmail,
+            ])->throw()->json();
+        } catch (RequestException $exception) {
+            throw ValidationException::withMessages([
+                'email' => (string) (
+                    $exception->response->json('message')
+                    ?? 'Layanan PresensiDB menolak perubahan email.'
+                ),
+            ]);
+        } catch (ConnectionException) {
+            throw ValidationException::withMessages([
+                'email' => 'Layanan PresensiDB tidak dapat dihubungi. Perubahan email dibatalkan.',
+            ]);
+        } catch (RuntimeException $exception) {
+            throw ValidationException::withMessages([
+                'email' => $exception->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function provisionAcceptedApplicant(
+        ApplicantData $applicant,
+        Karyawan $employee,
+        string $operationId,
+        bool $allowExistingAccount = false,
+    ): array {
+        return $this->postToPresensi(
+            '/internal/applicant-provisioning',
+            [
+                'operation_id' => $operationId,
+                'allow_existing_account' => $allowExistingAccount,
+                'db_code' => $this->companyCode(),
+                'nip' => $employee->nip,
+                'name' => $employee->nama,
+                'email' => $employee->email,
+                'company_name' => $employee->company?->name
+                    ?? $this->company->company()?->name
+                    ?? $applicant->company?->name,
+                'role' => 3,
+                'language' => 'Id',
+                'outsource' => $employee->outsource?->value === 'OS' ? 0 : 1,
+            ],
+            'status',
+            'Pembuatan akun Presensi untuk applicant gagal.',
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function removeProvisionedApplicant(ApplicantAcceptanceEvent $event): array
+    {
+        return $this->postToPresensi(
+            '/internal/applicant-provisioning/remove',
+            [
+                'operation_id' => $event->operation_id,
+                'db_code' => $this->companyCode(),
+                'nip' => $event->employee_nip,
+                'user_id' => $event->presensi_user_id,
+            ],
+            'undo',
+            'Penghapusan akun Presensi applicant gagal.',
+        );
+    }
+
+    /**
+     * @param  array{target_status: string, active_from: string, new_email: string, reason?: string|null}  $data
+     */
+    public function reinstate(Karyawan $employee, array $data, User $actor): KaryawanEmploymentEvent
+    {
+        if ($employee->status_karyawan !== KaryawanStatus::Resigned) {
+            throw ValidationException::withMessages([
+                'status_karyawan' => 'Reinstate hanya berlaku untuk karyawan Resigned.',
+            ]);
+        }
+
+        $oldNip = (int) $employee->nip;
+        $oldEmail = filled($employee->email) ? (string) $employee->email : null;
+        $snapshot = $this->snapshot($employee);
+        $event = DB::transaction(function () use ($employee, $data, $actor, $oldNip, $oldEmail, $snapshot): KaryawanEmploymentEvent {
+            $event = KaryawanEmploymentEvent::query()->create([
+                'karyawan_id' => $employee->id,
+                'operation_id' => (string) Str::uuid(),
+                'event_type' => 'reinstatement',
+                'from_status' => KaryawanStatus::Resigned->value,
+                'to_status' => $data['target_status'],
+                'previous_join_date' => $employee->tanggal_bergabung?->toDateString(),
+                'previous_resigned_at' => $employee->tanggal_resigned?->toDateString(),
+                'previous_blacklisted_at' => $employee->tanggal_blacklist?->toDateString(),
+                'effective_at' => $data['active_from'],
+                'snapshot' => $snapshot,
+                'reason' => $data['reason'] ?? null,
+                'changed_by' => $actor->id,
+                'changed_at' => now(),
+                'integration_status' => 'pending',
+            ]);
+            try {
+                $response = $this->client()->post('/internal/reinstatements', [
+                    'operation_id' => $event->operation_id,
+                    'db_code' => $this->companyCode(),
+                    'nip' => $oldNip,
+                    'old_email' => $oldEmail,
+                    'new_email' => $data['new_email'],
+                    'name' => $employee->nama,
+                    'company_name' => $employee->company?->name ?? $this->company->company()?->name ?? 'Payroll',
+                    'role' => 3,
+                    'language' => 'Id',
+                    'outsource' => $employee->outsource?->value === 'OS' ? 0 : 1,
+                ])->throw()->json();
+            } catch (RequestException $exception) {
+                throw ValidationException::withMessages([
+                    'reinstate' => (string) (
+                        $exception->response->json('message')
+                        ?? 'Layanan PresensiDB menolak proses reinstate.'
+                    ),
+                ]);
+            } catch (ConnectionException) {
+                throw ValidationException::withMessages([
+                    'reinstate' => 'Layanan PresensiDB tidak dapat dihubungi. Perubahan payroll dibatalkan.',
+                ]);
+            } catch (RuntimeException $exception) {
+                throw ValidationException::withMessages([
+                    'reinstate' => $exception->getMessage(),
+                ]);
+            }
+            $employee->update([
+                'nip' => $response['resolved_nip'],
+                'email' => $data['new_email'],
+                'status_karyawan' => $data['target_status'],
+                'tanggal_bergabung' => $data['active_from'],
+                'tanggal_resigned' => null,
+                'tanggal_blacklist' => null,
+                'tanggal_update' => now()->toDateString(),
+            ]);
+            $event->update([
+                'integration_status' => 'completed',
+                'integration_response' => $response,
+            ]);
+
+            return $event;
+        });
+
+        $this->payrollService->refreshDraftPeriods();
+
+        return $event->refresh();
+    }
+
+    public function undoLatest(Karyawan $employee, User $actor): KaryawanEmploymentEvent
+    {
+        $event = KaryawanEmploymentEvent::query()
+            ->where('karyawan_id', $employee->id)
+            ->where('event_type', 'status_changed')
+            ->whereNull('undone_at')
+            ->where('to_status', $employee->status_karyawan?->value)
+            ->where('undo_deadline_at', '>=', now())
+            ->latest('changed_at')
+            ->first();
+
+        if ($event === null) {
+            throw ValidationException::withMessages([
+                'undo' => 'Perubahan status tidak dapat dibatalkan atau batas 6 jam telah berakhir.',
+            ]);
+        }
+
+        DB::transaction(function () use ($employee, $event, $actor): void {
+            try {
+                $response = $this->client()->post('/internal/employees/restore-status', [
+                    'operation_id' => $event->operation_id,
+                    'payroll_company_code' => $this->companyCode(),
+                    'db_code' => $this->companyCode(),
+                    'nip' => $employee->nip,
+                    'email' => $employee->email,
+                    'status_karyawan' => $event->from_status,
+                    'tanggal_bergabung' => $event->previous_join_date?->toDateString(),
+                    'tanggal_resigned' => $event->previous_resigned_at?->toDateString(),
+                    'tanggal_blacklist' => $event->previous_blacklisted_at?->toDateString(),
+                ])->throw()->json();
+                if (($response['user_found'] ?? false) !== true) {
+                    throw ValidationException::withMessages([
+                        'undo' => 'Akun Presensi dalam masa undo tidak ditemukan. Undo dibatalkan.',
+                    ]);
+                }
+            } catch (RequestException $exception) {
+                throw ValidationException::withMessages([
+                    'undo' => (string) (
+                        $exception->response->json('message')
+                        ?? 'Layanan PresensiDB menolak proses undo.'
+                    ),
+                ]);
+            } catch (ConnectionException) {
+                throw ValidationException::withMessages([
+                    'undo' => 'Layanan PresensiDB tidak dapat dihubungi. Undo dibatalkan.',
+                ]);
+            } catch (RuntimeException $exception) {
+                throw ValidationException::withMessages([
+                    'undo' => $exception->getMessage(),
+                ]);
+            }
+
+            $employee->update([
+                'status_karyawan' => $event->from_status,
+                'tanggal_bergabung' => $event->previous_join_date,
+                'tanggal_resigned' => $event->previous_resigned_at,
+                'tanggal_blacklist' => $event->previous_blacklisted_at,
+                'tanggal_update' => now()->toDateString(),
+            ]);
+            $event->update([
+                'undone_at' => now(),
+                'undone_by' => $actor->id,
+            ]);
+        });
+
+        return $event->refresh();
+    }
+
+    public function latestUndoable(Karyawan $employee): ?KaryawanEmploymentEvent
+    {
+        return KaryawanEmploymentEvent::query()
+            ->where('karyawan_id', $employee->id)
+            ->where('event_type', 'status_changed')
+            ->whereNull('undone_at')
+            ->where('to_status', $employee->status_karyawan?->value)
+            ->where('undo_deadline_at', '>=', now())
+            ->latest('changed_at')
+            ->first();
+    }
+
+    public function companyCode(): string
+    {
+        $code = $this->company->code();
+
+        if ($code === null) {
+            throw new RuntimeException('PAYROLL_COMPANY_CODE belum dikonfigurasi.');
+        }
+
+        return $code;
+    }
+
+    private function client(): PendingRequest
+    {
+        $token = trim((string) config('services.presensi_internal.token', ''));
+
+        if ($token === '') {
+            throw new RuntimeException('PRESENSI_INTERNAL_TOKEN belum dikonfigurasi.');
+        }
+
+        return Http::baseUrl(rtrim((string) config('services.presensi_internal.base_url'), '/'))
+            ->withHeader('X-Presensi-Service-Token', $token)
+            ->acceptJson()
+            ->connectTimeout(3)
+            ->timeout((int) config('services.presensi_internal.timeout', 30));
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function postToPresensi(
+        string $path,
+        array $payload,
+        string $errorKey,
+        string $fallbackMessage,
+    ): array {
+        try {
+            return $this->client()->post($path, $payload)->throw()->json();
+        } catch (RequestException $exception) {
+            throw ValidationException::withMessages([
+                $errorKey => (string) (
+                    $exception->response->json('message')
+                    ?? $fallbackMessage
+                ),
+            ]);
+        } catch (ConnectionException) {
+            throw ValidationException::withMessages([
+                $errorKey => 'Layanan PresensiDB tidak dapat dihubungi. Perubahan dibatalkan.',
+            ]);
+        } catch (RuntimeException $exception) {
+            throw ValidationException::withMessages([
+                $errorKey => $exception->getMessage(),
+            ]);
+        }
+    }
+}

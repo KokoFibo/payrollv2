@@ -18,6 +18,26 @@ class AttendanceBreakRuleMatcher
             return null;
         }
 
+        $forcedSequence = $this->qcAgingDaySequence(
+            $schedule,
+            $firstOut,
+        );
+
+        if ($forcedSequence !== null) {
+            $rule = $schedule->breakRules[$forcedSequence - 1] ?? null;
+
+            if (is_array($rule) && isset($rule['out'], $rule['in'])) {
+                $expectedOut = $this->expectedOut($schedule, $rule);
+                $expectedIn = $this->expectedIn($rule, $expectedOut);
+
+                return [
+                    'sequence' => $forcedSequence,
+                    'out' => $expectedOut,
+                    'in' => $expectedIn,
+                ];
+            }
+        }
+
         $bestMatch = null;
         $bestTotalDistance = null;
         $bestOutDistance = null;
@@ -61,6 +81,32 @@ class AttendanceBreakRuleMatcher
         }
 
         return $bestMatch;
+    }
+
+    private function qcAgingDaySequence(
+        AttendanceSchedule $schedule,
+        CarbonImmutable $firstOut,
+    ): ?int {
+        if (
+            $schedule->profile !== 'qc_aging'
+            || $schedule->shift !== 'day'
+            || $schedule->expectedCheckIn->isFriday()
+        ) {
+            return null;
+        }
+
+        $dayStart = $schedule->expectedCheckIn->startOfDay();
+        $firstOutBandStartsAt = $dayStart->setTime(11, 0);
+        $firstOutBandEndsAt = $dayStart->setTime(12, 0);
+
+        if (
+            $firstOut->lessThan($firstOutBandStartsAt)
+            || $firstOut->greaterThanOrEqualTo($firstOutBandEndsAt)
+        ) {
+            return null;
+        }
+
+        return 1;
     }
 
     /**

@@ -22,7 +22,7 @@ class AdminSalaryVisibility
             self::CACHE_KEY,
             now()->addMinutes(10),
             fn (): int => (int) (
-                AdminVisibilitySetting::query()->value('admin_salary_limit')
+                AdminVisibilitySetting::current()->admin_salary_limit
                 ?? 4_500_000
             ),
         );
@@ -30,10 +30,9 @@ class AdminSalaryVisibility
 
     public function updateLimit(int $limit): void
     {
-        AdminVisibilitySetting::query()->updateOrCreate(
-            ['id' => 1],
-            ['admin_salary_limit' => $limit],
-        );
+        $setting = AdminVisibilitySetting::current();
+        $setting->admin_salary_limit = $limit;
+        $setting->save();
 
         Cache::forget(self::CACHE_KEY);
     }

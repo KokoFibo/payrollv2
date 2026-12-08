@@ -87,6 +87,14 @@ const initialData = reactive({
 
 const form = useForm({ ...initialData });
 
+const emailChangeLocked = computed(() => (
+    editing.value
+    && (
+        !["PKWT", "PKWTT", "Dirumahkan"].includes(props.employee?.status_karyawan)
+        || !["PKWT", "PKWTT", "Dirumahkan"].includes(form.status_karyawan)
+    )
+));
+
 const baseSalaryField = computed(() => (
     form.metode_penggajian === "hourly"
         ? {
@@ -248,8 +256,12 @@ function canEditPayrollField(field) {
                                     <FormField label="Nama Lengkap" :error="form.errors.nama" required class="lg:col-span-2">
                                         <InputText v-model="form.nama" placeholder="Nama lengkap karyawan" class="w-full" />
                                     </FormField>
-                                    <FormField label="Email" :error="form.errors.email">
-                                        <InputText v-model="form.email" type="email" placeholder="nama@perusahaan.com" class="w-full" />
+                                    <FormField
+                                        label="Email"
+                                        :error="form.errors.email"
+                                        :hint="emailChangeLocked ? 'Email hanya dapat diubah untuk status PKWT, PKWTT, atau Dirumahkan.' : ''"
+                                    >
+                                        <InputText v-model="form.email" type="email" placeholder="nama@perusahaan.com" class="w-full" :disabled="emailChangeLocked" />
                                     </FormField>
                                     <FormField label="No. HP" :error="form.errors.hp">
                                         <InputText v-model="form.hp" placeholder="08xxxxxxxxxx" class="w-full" />

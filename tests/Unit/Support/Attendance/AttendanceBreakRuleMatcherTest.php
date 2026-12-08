@@ -154,3 +154,170 @@ it('chooses overlapping break shifts by combined first out and second in distanc
         '2026-11-21 21:30',
     ],
 ]);
+
+it('applies QC aging break mapping and preserves Friday behavior', function (
+    string $date,
+    array $breakRules,
+    string $firstOut,
+    string $secondIn,
+    int $expectedSequence,
+    string $expectedOut,
+    string $expectedIn,
+) {
+    $schedule = new AttendanceSchedule(
+        profile: 'qc_aging',
+        profileLabel: 'QC Aging',
+        shift: 'day',
+        expectedCheckIn: CarbonImmutable::parse("{$date} 08:00:00"),
+        expectedCheckOut: CarbonImmutable::parse("{$date} 17:00:00"),
+        standardWorkHours: 8,
+        isHolidayPay: false,
+        holidayName: null,
+        expectedPunchCount: 4,
+        requiresReview: false,
+        breakRules: $breakRules,
+    );
+
+    $matched = (new AttendanceBreakRuleMatcher)->match(
+        $schedule,
+        CarbonImmutable::parse("{$date} {$firstOut}"),
+        CarbonImmutable::parse("{$date} {$secondIn}"),
+    );
+
+    expect($matched['sequence'])->toBe($expectedSequence)
+        ->and($matched['out']->format('H:i'))->toBe($expectedOut)
+        ->and($matched['in']->format('H:i'))->toBe($expectedIn);
+})->with([
+    'monday 11:00 uses first break' => [
+        '2026-12-07',
+        [
+            ['out' => '11:00', 'in' => '12:00'],
+            ['out' => '12:00', 'in' => '13:00'],
+        ],
+        '11:00',
+        '12:00',
+        1,
+        '11:00',
+        '12:00',
+    ],
+    'monday 11:29 uses first break' => [
+        '2026-12-07',
+        [
+            ['out' => '11:00', 'in' => '12:00'],
+            ['out' => '12:00', 'in' => '13:00'],
+        ],
+        '11:29',
+        '12:00',
+        1,
+        '11:00',
+        '12:00',
+    ],
+    'monday 11:30 remains first break' => [
+        '2026-12-07',
+        [
+            ['out' => '11:00', 'in' => '12:00'],
+            ['out' => '12:00', 'in' => '13:00'],
+        ],
+        '11:30',
+        '12:00',
+        1,
+        '11:00',
+        '12:00',
+    ],
+    'monday 11:59 remains first break' => [
+        '2026-12-07',
+        [
+            ['out' => '11:00', 'in' => '12:00'],
+            ['out' => '12:00', 'in' => '13:00'],
+        ],
+        '11:59:00',
+        '11:59:30',
+        1,
+        '11:00',
+        '12:00',
+    ],
+    'friday 10:30 remains first break' => [
+        '2026-12-11',
+        [
+            ['out' => '10:00', 'in' => '11:30'],
+            ['out' => '11:30', 'in' => '13:00'],
+        ],
+        '10:30',
+        '11:30',
+        1,
+        '10:00',
+        '11:30',
+    ],
+    'friday 11:00 uses first break' => [
+        '2026-12-11',
+        [
+            ['out' => '10:00', 'in' => '11:30'],
+            ['out' => '11:30', 'in' => '13:00'],
+        ],
+        '11:00',
+        '11:30',
+        1,
+        '10:00',
+        '11:30',
+    ],
+    'friday 11:29 uses first break' => [
+        '2026-12-11',
+        [
+            ['out' => '10:00', 'in' => '11:30'],
+            ['out' => '11:30', 'in' => '13:00'],
+        ],
+        '11:29',
+        '11:30',
+        1,
+        '10:00',
+        '11:30',
+    ],
+    'friday 11:30 uses second break' => [
+        '2026-12-11',
+        [
+            ['out' => '10:00', 'in' => '11:30'],
+            ['out' => '11:30', 'in' => '13:00'],
+        ],
+        '11:30',
+        '13:00',
+        2,
+        '11:30',
+        '13:00',
+    ],
+    'saturday 11:30 remains first break' => [
+        '2026-12-12',
+        [
+            ['out' => '11:00', 'in' => '12:00'],
+            ['out' => '12:00', 'in' => '13:00'],
+        ],
+        '11:30',
+        '11:59',
+        1,
+        '11:00',
+        '12:00',
+    ],
+    'saturday 11:59 remains first break' => [
+        '2026-12-12',
+        [
+            ['out' => '11:00', 'in' => '12:00'],
+            ['out' => '12:00', 'in' => '13:00'],
+        ],
+        '11:59:00',
+        '11:59:30',
+        1,
+        '11:00',
+        '12:00',
+    ],
+    'saturday 12:00 uses second break' => [
+        '2026-12-12',
+        [
+            ['out' => '11:00', 'in' => '12:00'],
+            ['out' => '12:00', 'in' => '13:00'],
+        ],
+        '12:00',
+        '13:00',
+        2,
+        '12:00',
+        '13:00',
+    ],
+]);

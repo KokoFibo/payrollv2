@@ -1,18 +1,30 @@
 <script setup>
-import { Head, Link, usePage } from "@inertiajs/vue3";
-import { computed } from "vue";
+import { Head, Link, router, useForm, usePage } from "@inertiajs/vue3";
+import { computed, ref } from "vue";
+import Dialog from "primevue/dialog";
+import InputText from "primevue/inputtext";
+import Select from "primevue/select";
+import Textarea from "primevue/textarea";
+import { useConfirm } from "primevue/useconfirm";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
 import EmployeeFileGallery from "@/Components/Admin/EmployeeFileGallery.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 
-defineProps({
+const props = defineProps({
     employee: { type: Object, required: true },
     salaryRestricted: { type: Boolean, default: false },
     files: { type: Array, default: () => [] },
     documentsError: { type: String, default: "" },
+    employmentEvents: { type: Array, default: () => [] },
+    undoAvailable: { type: Object, default: null },
+    canMutateEmployment: { type: Boolean, default: false },
 });
 
 const page = usePage();
+const confirm = useConfirm();
+const reinstateDialog = ref(false);
+const reinstateFeedback = ref(null);
+const feedbackDismissed = ref(false);
 const canMutate = computed(() => (
     Number(page.props.auth?.user?.role) >= 7
     || !page.props.auth?.can?.mutationLocked
@@ -41,6 +53,80 @@ function date(value) {
 
     return `${day}/${month}/${year}`;
 }
+
+function localToday() {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, "0");
+    const day = String(now.getDate()).padStart(2, "0");
+
+    return `${year}-${month}-${day}`;
+}
+
+const reinstateForm = useForm({
+    new_email: "",
+    target_status: "PKWT",
+    active_from: localToday(),
+    reason: "",
+});
+const reinstateDisplay = computed(() => (
+    reinstateFeedback.value
+    ?? (feedbackDismissed.value ? null : page.props.flash?.employment_feedback)
+));
+
+function openReinstate() {
+    reinstateForm.clearErrors();
+    reinstateFeedback.value = null;
+    reinstateForm.new_email = props.employee.email || "";
+    reinstateForm.target_status = "PKWT";
+    reinstateForm.active_from = localToday();
+    reinstateForm.reason = "";
+    reinstateDialog.value = true;
+}
+
+function submitReinstate() {
+    reinstateFeedback.value = null;
+    feedbackDismissed.value = false;
+    reinstateForm.post(route("admin.employees.reinstate", { karyawan: props.employee.uuid }), {
+        preserveScroll: true,
+        onSuccess: () => {
+            reinstateDialog.value = false;
+        },
+        onError: (errors) => {
+            reinstateFeedback.value = {
+                type: "error",
+                title: "Reinstate gagal",
+                message: errors.reinstate
+                    || errors.new_email
+                    || errors.target_status
+                    || errors.active_from
+                    || "Periksa kembali data reinstate lalu coba lagi.",
+            };
+        },
+    });
+}
+
+function dismissReinstateFeedback() {
+    reinstateFeedback.value = null;
+    feedbackDismissed.value = true;
+}
+
+function undoStatus() {
+    confirm.require({
+        message: `Kembalikan status ${props.employee.nama} ke ${props.undoAvailable?.from_status}? Akses presensi akan diaktifkan kembali tanpa mengirim password baru.`,
+        header: "Batalkan perubahan status?",
+        icon: "pi pi-undo",
+        rejectLabel: "Tutup",
+        acceptLabel: "Undo Status",
+        rejectProps: { severity: "secondary", outlined: true },
+        acceptProps: { severity: "warn" },
+        accept: () => {
+            router.post(route("admin.employees.undo-status", { karyawan: props.employee.uuid }), {}, {
+                preserveScroll: true,
+            });
+        },
+    });
+}
 </script>
 
 <template>
@@ -48,6 +134,18 @@ function date(value) {
 
     <AdminLayout>
         <div class="space-y-6">
+            <Message
+                v-if="reinstateDisplay"
+                :severity="reinstateDisplay.type"
+                :closable="true"
+                @close="dismissReinstateFeedback"
+            >
+                <div>
+                    <p class="font-semibold">{{ reinstateDisplay.title }}</p>
+                    <p class="mt-1 text-sm">{{ reinstateDisplay.message }}</p>
+                </div>
+            </Message>
+
             <PageHeader
                 :title="employee.nama"
                 :description="`${employee.nip} · ${employee.company || 'Factory'}`"
@@ -60,6 +158,20 @@ function date(value) {
                     <Link v-if="canMutate" :href="route('admin.employees.edit', { karyawan: employee.uuid })">
                         <Button label="Edit Karyawan" icon="pi pi-pencil" />
                     </Link>
+                    <Button
+                        v-if="canMutateEmployment && employee.status_karyawan === 'Resigned'"
+                        label="Reinstate"
+                        icon="pi pi-user-plus"
+                        severity="success"
+                        @click="openReinstate"
+                    />
+                    <Button
+                        v-if="canMutateEmployment && undoAvailable"
+                        label="Undo Status"
+                        icon="pi pi-undo"
+                        severity="warn"
+                        @click="undoStatus"
+                    />
                 </template>
             </PageHeader>
 
@@ -160,6 +272,96 @@ function date(value) {
                     </Card>
                 </div>
             </div>
+
+            <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+                <template #title>
+                    <div class="px-1">
+                        <h2 class="text-base font-bold text-slate-950 dark:text-white">Riwayat Status & Masa Kerja</h2>
+                        <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">
+                            Snapshot periode kerja, penempatan, kompensasi, integrasi PresensiDB, dan status undo.
+                        </p>
+                    </div>
+                </template>
+                <template #content>
+                    <div v-if="employmentEvents.length" class="divide-y divide-slate-100 dark:divide-slate-800">
+                        <article v-for="event in employmentEvents" :key="event.id" class="grid gap-3 py-4 lg:grid-cols-[11rem_1fr_12rem]">
+                            <div>
+                                <p class="text-sm font-bold text-slate-900 dark:text-white">
+                                    {{ event.event_type === 'reinstatement' ? 'Reinstate' : 'Perubahan Status' }}
+                                </p>
+                                <p class="mt-1 text-xs text-slate-400">{{ date(event.effective_at) }}</p>
+                            </div>
+                            <div>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <Tag :value="event.from_status || 'Baru'" severity="secondary" />
+                                    <i class="pi pi-arrow-right text-xs text-slate-400" />
+                                    <Tag :value="event.to_status" :severity="event.to_status === 'Blacklist' ? 'danger' : event.to_status === 'Resigned' ? 'warn' : 'success'" />
+                                </div>
+                                <p v-if="event.reason" class="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">{{ event.reason }}</p>
+                                <p class="mt-1 text-xs text-slate-400">
+                                    Oleh {{ event.changed_by || '-' }} · {{ new Date(event.changed_at).toLocaleString('id-ID') }}
+                                </p>
+                            </div>
+                            <div class="text-xs text-slate-500 dark:text-slate-400">
+                                <p v-if="event.undone_at" class="font-semibold text-amber-600">
+                                    Di-undo {{ new Date(event.undone_at).toLocaleString('id-ID') }}
+                                </p>
+                                <p v-else-if="event.undo_deadline_at">
+                                    Undo s.d. {{ new Date(event.undo_deadline_at).toLocaleString('id-ID') }}
+                                </p>
+                                <p class="mt-1">Integrasi: {{ event.integration_status }}</p>
+                            </div>
+                        </article>
+                    </div>
+                    <p v-else class="py-8 text-center text-sm text-slate-400">Belum ada riwayat perubahan status.</p>
+                </template>
+            </Card>
         </div>
+
+        <Dialog v-model:visible="reinstateDialog" header="Reinstate Karyawan" modal :style="{ width: 'min(94vw, 560px)' }">
+            <form class="grid gap-4 pt-2 sm:grid-cols-2" @submit.prevent="submitReinstate">
+                <Message
+                    v-if="reinstateForm.errors.reinstate"
+                    severity="error"
+                    :closable="false"
+                    class="sm:col-span-2"
+                >
+                    {{ reinstateForm.errors.reinstate }}
+                </Message>
+                <label class="grid gap-2 sm:col-span-2">
+                    <span class="text-xs font-semibold text-slate-700 dark:text-slate-300">Email baru</span>
+                    <InputText v-model="reinstateForm.new_email" type="email" fluid />
+                    <small v-if="reinstateForm.errors.new_email" class="text-red-600">{{ reinstateForm.errors.new_email }}</small>
+                </label>
+                <label class="grid gap-2">
+                    <span class="text-xs font-semibold text-slate-700 dark:text-slate-300">Status baru</span>
+                    <Select
+                        v-model="reinstateForm.target_status"
+                        :options="[{ value: 'PKWT', label: 'PKWT' }, { value: 'PKWTT', label: 'PKWTT' }]"
+                        option-label="label"
+                        option-value="value"
+                        fluid
+                    />
+                    <small v-if="reinstateForm.errors.target_status" class="text-red-600">{{ reinstateForm.errors.target_status }}</small>
+                </label>
+                <label class="grid gap-2">
+                    <span class="text-xs font-semibold text-slate-700 dark:text-slate-300">Mulai aktif</span>
+                    <InputText v-model="reinstateForm.active_from" type="date" fluid />
+                    <small v-if="reinstateForm.errors.active_from" class="text-red-600">{{ reinstateForm.errors.active_from }}</small>
+                </label>
+                <label class="grid gap-2 sm:col-span-2">
+                    <span class="text-xs font-semibold text-slate-700 dark:text-slate-300">Alasan reinstate</span>
+                    <Textarea v-model="reinstateForm.reason" rows="3" auto-resize fluid />
+                    <small v-if="reinstateForm.errors.reason" class="text-red-600">{{ reinstateForm.errors.reason }}</small>
+                </label>
+                <p class="rounded-xl bg-sky-50 p-3 text-xs leading-5 text-sky-700 sm:col-span-2">
+                    NIP lama dipertahankan jika masih tersedia pada database company. Jika tidak, layanan PresensiDB menetapkan NIP baru dan payroll menyesuaikannya.
+                </p>
+                <div class="flex justify-end gap-2 sm:col-span-2">
+                    <Button type="button" label="Batal" severity="secondary" text @click="reinstateDialog = false" />
+                    <Button type="submit" label="Reinstate" icon="pi pi-check" :loading="reinstateForm.processing" />
+                </div>
+            </form>
+        </Dialog>
     </AdminLayout>
 </template>

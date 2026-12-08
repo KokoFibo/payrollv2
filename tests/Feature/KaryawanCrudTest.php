@@ -13,8 +13,36 @@ use App\Models\SalaryAdjustmentHistory;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
+
+beforeEach(function () {
+    config([
+        'services.presensi_internal.base_url' => 'https://presensi.test/api/v1',
+        'services.presensi_internal.token' => 'service-token',
+    ]);
+    Http::preventStrayRequests();
+    Http::fake(function ($request) {
+        if ($request['new_email'] === 'used.employee@example.com') {
+            return Http::response([
+                'message' => 'Email sudah digunakan oleh akun presensi lain.',
+            ], 422);
+        }
+
+        if ($request['new_email'] === 'no-account.employee@example.com') {
+            return Http::response([
+                'message' => 'Karyawan tidak memiliki akun presensi.',
+                'user_found' => false,
+            ]);
+        }
+
+        return Http::response([
+            'message' => 'Email akun presensi berhasil disinkronkan.',
+            'user_found' => true,
+        ]);
+    });
+});
 
 test('employee detail exposes education fields', function () {
     $admin = User::factory()->create(['role' => 6]);
@@ -503,6 +531,7 @@ test('employee BRI account accepts exactly fifteen digits and remains optional',
 test('employee edit records salary overtime and THR history without bonus', function () {
     $admin = User::factory()->create(['role' => 6]);
     $employee = Karyawan::factory()->create([
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
         'gaji_pokok' => 5_000_000,
         'gaji_overtime' => 500_000,
         'bonus' => 100_000,
@@ -548,4 +577,92 @@ test('employee email cannot collide with an application user', function () {
             'email' => 'application@example.com',
         ]))
         ->assertSessionHasErrors('email');
+});
+
+test('active employee email changes are synchronized using company code and nip', function () {
+    $admin = User::factory()->create(['role' => 6]);
+    $employee = Karyawan::factory()->create([
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'email' => 'old.employee@example.com',
+        'nip' => 7001,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.employees.update', $employee), validEmployeePayload([
+            'email' => 'new.employee@example.com',
+            'status_karyawan' => KaryawanStatus::Pkwt->value,
+        ]))
+        ->assertRedirect(route('admin.employees.index'))
+        ->assertSessionHasNoErrors();
+
+    expect($employee->refresh()->email)->toBe('new.employee@example.com');
+    Http::assertSent(fn ($request): bool => $request->url() === 'https://presensi.test/api/v1/internal/employees/update-email'
+        && $request['db_code'] === 'factory'
+        && $request['nip'] === 7001
+        && $request['old_email'] === 'old.employee@example.com'
+        && $request['new_email'] === 'new.employee@example.com');
+});
+
+test('email changes are rejected for resigned and blacklisted employees', function (string $status, ?string $dateField) {
+    $admin = User::factory()->create(['role' => 6]);
+    $employee = Karyawan::factory()->create([
+        'status_karyawan' => $status,
+        'tanggal_resigned' => $status === KaryawanStatus::Resigned->value ? '2026-11-30' : null,
+        'tanggal_blacklist' => $status === KaryawanStatus::Blacklist->value ? '2026-11-30' : null,
+        'email' => 'old.employee@example.com',
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.employees.update', $employee), validEmployeePayload([
+            'email' => 'new.employee@example.com',
+            'status_karyawan' => $status,
+            'tanggal_resigned' => $employee->tanggal_resigned?->toDateString(),
+            'tanggal_blacklist' => $employee->tanggal_blacklist?->toDateString(),
+        ]))
+        ->assertSessionHasErrors([
+            'email' => 'Email hanya dapat diubah untuk karyawan PKWT, PKWTT, atau Dirumahkan.',
+        ]);
+
+    expect($employee->refresh()->email)->toBe('old.employee@example.com');
+    Http::assertNothingSent();
+})->with([
+    'resigned' => [KaryawanStatus::Resigned->value, 'tanggal_resigned'],
+    'blacklisted' => [KaryawanStatus::Blacklist->value, 'tanggal_blacklist'],
+]);
+
+test('payroll rolls back an employee email change when presensi rejects it', function () {
+    $admin = User::factory()->create(['role' => 6]);
+    $employee = Karyawan::factory()->create([
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'email' => 'old.employee@example.com',
+    ]);
+    $this->actingAs($admin)
+        ->put(route('admin.employees.update', $employee), validEmployeePayload([
+            'email' => 'used.employee@example.com',
+            'status_karyawan' => KaryawanStatus::Pkwt->value,
+        ]))
+        ->assertSessionHasErrors([
+            'email' => 'Email sudah digunakan oleh akun presensi lain.',
+        ]);
+
+    expect($employee->refresh()->email)->toBe('old.employee@example.com');
+});
+
+test('payroll email change proceeds with a warning when no presensi account exists', function () {
+    $admin = User::factory()->create(['role' => 6]);
+    $employee = Karyawan::factory()->create([
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'email' => 'old.employee@example.com',
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.employees.update', $employee), validEmployeePayload([
+            'email' => 'no-account.employee@example.com',
+            'status_karyawan' => KaryawanStatus::Pkwt->value,
+        ]))
+        ->assertRedirect(route('admin.employees.index'))
+        ->assertSessionHas('toast', fn (array $toast): bool => $toast['type'] === 'warning'
+            && str_contains($toast['message'], 'akun Presensi tidak ditemukan'));
+
+    expect($employee->refresh()->email)->toBe('no-account.employee@example.com');
 });

@@ -531,11 +531,13 @@ class AttendanceTimeCalculator
         }
 
         if ($schedule->expectedCheckIn->isSaturday()) {
-            $overtimeHours = $this->floorToHalfHour(
-                $this->hoursBetween($schedule->expectedCheckOut, $latestOut),
+            $overtimeHours = $this->qcAgingSeparatedOvertimeHours(
+                $schedule,
+                $secondOut,
+                $overtimeIn,
+                $overtimeOut,
+                $notes,
             );
-            $notes[] = 'QC Aging Sabtu: lembur dihitung mulai '
-                .$schedule->expectedCheckOut->format('H:i').'.';
 
             return [$schedule->standardWorkHours, $overtimeHours];
         }
@@ -575,22 +577,102 @@ class AttendanceTimeCalculator
             }
         }
 
-        $overtimeStart = $hasOvertimePair
-            ? $this->roundOvertimeStart(
+        if ($hasOvertimePair) {
+            $overtimeHours = $this->qcAgingSeparatedOvertimeHours(
+                $schedule,
+                $secondOut,
                 $overtimeIn,
-            )
-            : $schedule->expectedCheckOut;
-        $notes[] = $hasOvertimePair
-            ? 'QC Aging: lembur dengan pasangan OT dihitung mulai '
-                .$overtimeStart->format('H:i').'.'
-            : 'QC Aging: lembur tanpa pasangan OT dihitung mulai '
-                .$overtimeStart->format('H:i').'.';
+                $overtimeOut,
+                $notes,
+            );
+
+            return [$schedule->standardWorkHours, $overtimeHours];
+        }
+
+        $overtimeStart = $schedule->expectedCheckOut;
+        $notes[] = 'QC Aging: lembur tanpa pasangan OT dihitung mulai '
+            .$overtimeStart->format('H:i').'.';
 
         $overtimeHours = $this->floorToHalfHour(
             $this->hoursBetween($overtimeStart, $latestOut),
         );
 
         return [$schedule->standardWorkHours, $overtimeHours];
+    }
+
+    /**
+     * @param  list<string>  $notes
+     */
+    private function qcAgingSeparatedOvertimeHours(
+        AttendanceSchedule $schedule,
+        ?CarbonImmutable $secondOut,
+        ?CarbonImmutable $overtimeIn,
+        ?CarbonImmutable $overtimeOut,
+        array &$notes,
+    ): float {
+        $segments = [];
+
+        if ($secondOut !== null && $secondOut->greaterThan($schedule->expectedCheckOut)) {
+            $segments[] = [
+                'start' => $schedule->expectedCheckOut,
+                'end' => $secondOut,
+            ];
+            $notes[] = 'QC Aging: second out setelah jadwal pulang dihitung lembur mulai '
+                .$schedule->expectedCheckOut->format('H:i').'.';
+        }
+
+        if ($overtimeIn !== null && $overtimeOut !== null) {
+            $overtimeStart = $this->roundOvertimeStart($overtimeIn);
+            $segments[] = [
+                'start' => $overtimeStart,
+                'end' => $overtimeOut,
+            ];
+            $notes[] = 'QC Aging: pasangan OT dihitung terpisah mulai '
+                .$overtimeStart->format('H:i').'.';
+        }
+
+        usort(
+            $segments,
+            fn (array $first, array $second): int => $first['start']->getTimestamp()
+                <=> $second['start']->getTimestamp(),
+        );
+
+        $overtimeHours = 0.0;
+        $currentStart = null;
+        $currentEnd = null;
+
+        foreach ($segments as $segment) {
+            if ($segment['end']->lessThanOrEqualTo($segment['start'])) {
+                continue;
+            }
+
+            if ($currentStart === null || $currentEnd === null) {
+                $currentStart = $segment['start'];
+                $currentEnd = $segment['end'];
+
+                continue;
+            }
+
+            if ($segment['start']->lessThanOrEqualTo($currentEnd)) {
+                $currentEnd = $this->maximum($currentEnd, $segment['end']);
+
+                continue;
+            }
+
+            $overtimeHours += $this->floorToHalfHour(
+                $this->hoursBetween($currentStart, $currentEnd),
+            );
+            $currentStart = $segment['start'];
+            $currentEnd = $segment['end'];
+        }
+
+        if ($currentStart !== null && $currentEnd !== null) {
+            $overtimeHours += $this->floorToHalfHour(
+                $this->hoursBetween($currentStart, $currentEnd),
+            );
+        }
+
+        return $overtimeHours;
     }
 
     /**

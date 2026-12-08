@@ -15,7 +15,7 @@ class AttendancePolicySettings
             self::CACHE_KEY,
             now()->addMinutes(10),
             fn (): int => (int) (
-                AdminVisibilitySetting::query()->value('attendance_tolerance_minutes')
+                AdminVisibilitySetting::current()->attendance_tolerance_minutes
                 ?? config('attendance.tolerance_minutes', 3)
             ),
         );
@@ -23,10 +23,9 @@ class AttendancePolicySettings
 
     public function updateToleranceMinutes(int $minutes): void
     {
-        AdminVisibilitySetting::query()->updateOrCreate(
-            ['id' => 1],
-            ['attendance_tolerance_minutes' => $minutes],
-        );
+        $setting = AdminVisibilitySetting::current();
+        $setting->attendance_tolerance_minutes = $minutes;
+        $setting->save();
 
         Cache::forget(self::CACHE_KEY);
     }

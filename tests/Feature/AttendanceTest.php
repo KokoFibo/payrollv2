@@ -750,6 +750,77 @@ test('qc aging second out band keeps eight regular hours and subtracts one overt
         ->requires_review->toBeFalse();
 });
 
+test('inline edit separates QC aging saturday second out overtime from the overtime pair', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Quality']);
+    $jabatan = Jabatan::factory()->create(['name' => 'QC Aging']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-21',
+            'status' => 'present',
+            'first_in' => '07:20',
+            'first_out' => '12:03',
+            'second_in' => '12:55',
+            'second_out' => '17:02',
+            'overtime_in' => '17:56',
+            'overtime_out' => '20:05',
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->shift->toBe('day')
+        ->worked_hours->toBe('6.0')
+        ->overtime_hours->toBe('4.0')
+        ->late_minutes->toBe(0)
+        ->requires_review->toBeFalse();
+});
+
+test('inline edit separates QC aging saturday night second out overtime from the overtime pair', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Quality']);
+    $jabatan = Jabatan::factory()->create(['name' => 'QC Aging']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-21',
+            'status' => 'present',
+            'first_in' => '19:50',
+            'first_out' => '23:00',
+            'second_in' => '00:00',
+            'second_out' => '05:02',
+            'overtime_in' => '05:56',
+            'overtime_out' => '08:05',
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->shift->toBe('night')
+        ->worked_hours->toBe('6.0')
+        ->overtime_hours->toBe('4.0')
+        ->late_minutes->toBe(0)
+        ->night_shift_allowance->toBe('1.0')
+        ->requires_review->toBeFalse();
+});
+
 test('qc aging treats checkout at sixteen twenty nine as on time without overtime', function () {
     $admin = User::factory()->create(['role' => 5]);
     $department = Department::factory()->create(['name' => 'Quality']);
@@ -1936,7 +2007,8 @@ test('inline edit and late field markers use the developer attendance tolerance'
             'overtime_in' => null,
             'overtime_out' => null,
         ])
-        ->assertRedirect();
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
 
     expect($record->refresh())
         ->status->toBe('late')
