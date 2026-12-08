@@ -27,6 +27,8 @@ return new class extends Migration
             $table->unsignedTinyInteger('check_out_day_offset')->default(0);
             $table->decimal('standard_work_hours', 4, 1)->default(8);
             $table->unsignedTinyInteger('expected_punch_count')->default(4);
+            $table->time('overtime_starts_at')->nullable();
+            $table->time('overtime_ends_at')->nullable();
             $table->text('notes')->nullable();
             $table->timestamps();
 
@@ -37,6 +39,24 @@ return new class extends Migration
                 'special_work_schedules_scope_dates_index',
             );
         });
+
+        Schema::create('special_work_schedule_breaks', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('special_work_schedule_id')
+                ->constrained('special_work_schedules')
+                ->cascadeOnDelete();
+            $table->unsignedTinyInteger('sequence');
+            $table->time('break_out');
+            $table->time('break_in');
+            $table->unsignedTinyInteger('break_out_day_offset')->default(0);
+            $table->unsignedTinyInteger('break_in_day_offset')->default(0);
+            $table->timestamps();
+
+            $table->unique(
+                ['special_work_schedule_id', 'sequence'],
+                'special_work_schedule_breaks_sequence_unique',
+            );
+        });
     }
 
     /**
@@ -44,6 +64,7 @@ return new class extends Migration
      */
     public function down(): void
     {
+        Schema::dropIfExists('special_work_schedule_breaks');
         Schema::dropIfExists('special_work_schedules');
     }
 };

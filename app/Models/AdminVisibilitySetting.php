@@ -17,6 +17,11 @@ class AdminVisibilitySetting extends Model
     /** @use HasFactory<AdminVisibilitySettingFactory> */
     use HasFactory;
 
+    public static function current(): self
+    {
+        return static::query()->orderBy('id')->firstOrNew();
+    }
+
     protected function casts(): array
     {
         return [

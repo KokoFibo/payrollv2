@@ -12,6 +12,7 @@ return new class extends Migration
             $table->id();
             $table->unsignedBigInteger('admin_salary_limit')->default(4_500_000);
             $table->unsignedSmallInteger('attendance_tolerance_minutes')->default(3);
+            $table->boolean('attendance_manual_hours_enabled')->default(false);
             $table->timestamps();
         });
     }

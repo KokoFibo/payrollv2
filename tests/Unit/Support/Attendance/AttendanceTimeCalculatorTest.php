@@ -264,6 +264,20 @@ it('uses the QC aging overtime start regardless of overtime in', function (
         ],
         1.5,
     ],
+    'night group two separates checkout overtime from the overtime pair' => [
+        'night',
+        '2026-11-19 20:00:00',
+        '2026-11-20 05:00:00',
+        [
+            '2026-11-19 20:00:00',
+            '2026-11-19 23:00:00',
+            '2026-11-20 00:00:00',
+            '2026-11-20 07:02:00',
+            '2026-11-20 07:56:00',
+            '2026-11-20 10:05:00',
+        ],
+        4.0,
+    ],
 ]);
 
 it('rounds the QC aging night overtime start from 05:56 to 06:00', function () {
@@ -414,6 +428,7 @@ it('uses QC aging saturday overtime starts and six regular hours', function (
     string $secondOut,
     string $overtimeIn,
     string $overtimeOut,
+    float $expectedWorkedHours,
     float $expectedOvertimeHours,
 ) {
     $schedule = new AttendanceSchedule(
@@ -441,28 +456,90 @@ it('uses QC aging saturday overtime starts and six regular hours', function (
         ],
     );
 
-    expect($result['worked_hours'])->toBe(6.0)
+    expect($result['worked_hours'])->toBe($expectedWorkedHours)
         ->and($result['overtime_hours'])->toBe($expectedOvertimeHours);
 })->with([
-    'saturday day starts at 15' => [
+    'saturday day counts a checkout after 15 separately from the overtime pair' => [
         'day',
         '2026-11-21 08:00:00',
         '2026-11-21 15:00:00',
-        '2026-11-21 15:00:00',
-        '2026-11-21 16:00:00',
-        '2026-11-21 18:00:00',
-        3.0,
+        '2026-11-21 17:02:00',
+        '2026-11-21 17:56:00',
+        '2026-11-21 20:05:00',
+        6.0,
+        4.0,
     ],
-    'saturday night starts at three' => [
+    'saturday night counts a checkout after 03 separately from the overtime pair' => [
         'night',
         '2026-11-21 20:00:00',
         '2026-11-22 03:00:00',
-        '2026-11-22 03:00:00',
-        '2026-11-22 03:30:00',
-        '2026-11-22 05:00:00',
-        2.0,
+        '2026-11-22 05:02:00',
+        '2026-11-22 05:56:00',
+        '2026-11-22 08:05:00',
+        6.0,
+        4.0,
     ],
 ]);
+
+it('excludes the gap between QC aging second out and overtime pair', function () {
+    $schedule = new AttendanceSchedule(
+        profile: 'qc_aging',
+        profileLabel: 'QC Aging',
+        shift: 'day',
+        expectedCheckIn: CarbonImmutable::parse('2026-11-21 08:00:00'),
+        expectedCheckOut: CarbonImmutable::parse('2026-11-21 15:00:00'),
+        standardWorkHours: 6,
+        isHolidayPay: false,
+        holidayName: null,
+        expectedPunchCount: 4,
+        requiresReview: false,
+        breakHours: 1,
+    );
+    $result = (new AttendanceTimeCalculator)->calculate(
+        $schedule,
+        [
+            attendancePunch('2026-11-21 07:20:00'),
+            attendancePunch('2026-11-21 12:03:00'),
+            attendancePunch('2026-11-21 12:55:00'),
+            attendancePunch('2026-11-21 17:02:00'),
+            attendancePunch('2026-11-21 17:56:00'),
+            attendancePunch('2026-11-21 20:05:00'),
+        ],
+    );
+
+    expect($result['worked_hours'])->toBe(6.0)
+        ->and($result['overtime_hours'])->toBe(4.0);
+});
+
+it('does not double count overlapping QC aging second out and overtime pair', function () {
+    $schedule = new AttendanceSchedule(
+        profile: 'qc_aging',
+        profileLabel: 'QC Aging',
+        shift: 'day',
+        expectedCheckIn: CarbonImmutable::parse('2026-11-21 08:00:00'),
+        expectedCheckOut: CarbonImmutable::parse('2026-11-21 15:00:00'),
+        standardWorkHours: 6,
+        isHolidayPay: false,
+        holidayName: null,
+        expectedPunchCount: 4,
+        requiresReview: false,
+        breakHours: 1,
+    );
+    $result = (new AttendanceTimeCalculator)->calculate(
+        $schedule,
+        [
+            attendancePunch('2026-11-21 08:00:00'),
+            attendancePunch('2026-11-21 11:00:00'),
+            attendancePunch('2026-11-21 12:00:00'),
+            attendancePunch('2026-11-21 18:00:00'),
+            attendancePunch('2026-11-21 17:00:00'),
+            attendancePunch('2026-11-21 20:00:00'),
+        ],
+    );
+
+    expect($result['worked_hours'])->toBe(6.0)
+        ->and($result['overtime_hours'])->toBe(5.0);
+});
 
 it('withholds the night allowance when QC aging or security check out early', function (
     string $profile,

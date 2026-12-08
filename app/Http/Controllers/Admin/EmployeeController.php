@@ -6,6 +6,7 @@ use App\Enums\KaryawanStatus;
 use App\Enums\PayrollMethod;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\EmployeeFileRequest;
+use App\Http\Requests\ReinstateEmployeeRequest;
 use App\Http\Requests\SaveKaryawanRequest;
 use App\Models\Company;
 use App\Models\Department;
@@ -14,10 +15,12 @@ use App\Models\Etnis;
 use App\Models\Jabatan;
 use App\Models\JobGrade;
 use App\Models\Karyawan;
+use App\Models\KaryawanEmploymentEvent;
 use App\Support\AdminSalaryVisibility;
 use App\Support\DashboardMetricsService;
 use App\Support\KaryawanOptions;
 use App\Support\Payroll\EmployeeDocumentStorage;
+use App\Support\Payroll\KaryawanEmploymentService;
 use App\Support\Payroll\KaryawanExcelExporter;
 use App\Support\Payroll\KaryawanExcelKhususExporter;
 use App\Support\Payroll\PayrollService;
@@ -76,6 +79,7 @@ class EmployeeController extends Controller
         private readonly DashboardMetricsService $metrics,
         private readonly SalaryAdjustmentHistoryService $salaryHistory,
         private readonly PayrollService $payrollService,
+        private readonly KaryawanEmploymentService $employment,
     ) {}
 
     public function index(Request $request): Response
@@ -310,17 +314,50 @@ class EmployeeController extends Controller
         }
 
         $documents = $this->employeeDocuments($karyawan);
+        $events = $karyawan->employmentEvents()
+            ->latest('changed_at')
+            ->limit(30)
+            ->get()
+            ->map(fn (KaryawanEmploymentEvent $event): array => [
+                'id' => $event->id,
+                'event_type' => $event->event_type,
+                'from_status' => $event->from_status,
+                'to_status' => $event->to_status,
+                'effective_at' => $event->effective_at?->toDateString(),
+                'reason' => $event->reason,
+                'changed_at' => $event->changed_at->toIso8601String(),
+                'changed_by' => $event->changedBy?->name,
+                'undo_deadline_at' => $event->undo_deadline_at?->toIso8601String(),
+                'undone_at' => $event->undone_at?->toIso8601String(),
+                'undone_by' => $event->undoneBy?->name,
+                'snapshot' => $event->snapshot,
+                'integration_status' => $event->integration_status,
+            ]);
+        $undoEvent = $this->employment->latestUndoable($karyawan);
 
         return Inertia::render('Employees/Show', [
             'employee' => $employee,
             'salaryRestricted' => $salaryRestricted,
             'files' => $documents['files'],
             'documentsError' => $documents['error'],
+            'employmentEvents' => $events,
+            'undoAvailable' => $undoEvent ? [
+                'event_id' => $undoEvent->id,
+                'deadline' => $undoEvent->undo_deadline_at?->toIso8601String(),
+                'from_status' => $undoEvent->from_status,
+                'to_status' => $undoEvent->to_status,
+            ] : null,
+            'canMutateEmployment' => $request->user()->can('update', $karyawan),
         ]);
     }
 
     public function update(SaveKaryawanRequest $request, Karyawan $karyawan): RedirectResponse
     {
+        $previousStatus = $karyawan->status_karyawan;
+        $previousJoinDate = $karyawan->tanggal_bergabung?->toImmutable();
+        $previousResignedAt = $karyawan->tanggal_resigned?->toImmutable();
+        $previousBlacklistedAt = $karyawan->tanggal_blacklist?->toImmutable();
+        $previousEmail = $karyawan->email;
         $salaryBefore = $karyawan->only([
             'gaji_pokok',
             'gaji_overtime',
@@ -330,6 +367,42 @@ class EmployeeController extends Controller
         $attributes = $this->normalizedAttributes($request->validated());
         $attributes['company_id'] = $this->companies->company()?->id
             ?? (int) $attributes['company_id'];
+        $newStatus = KaryawanStatus::from($attributes['status_karyawan']);
+        $nextEmail = filled($attributes['email'] ?? null)
+            ? mb_strtolower(trim((string) $attributes['email']))
+            : null;
+        $emailChanged = mb_strtolower(trim((string) $previousEmail)) !== ($nextEmail ?? '');
+        $emailSync = null;
+
+        if (
+            $previousStatus === KaryawanStatus::Blacklist
+            && $newStatus !== KaryawanStatus::Blacklist
+        ) {
+            throw ValidationException::withMessages([
+                'status_karyawan' => 'Blacklist hanya dapat dikoreksi melalui undo maksimal 6 jam.',
+            ]);
+        }
+
+        if (
+            $previousStatus === KaryawanStatus::Resigned
+            && ! in_array($newStatus, [KaryawanStatus::Resigned, KaryawanStatus::Blacklist], true)
+        ) {
+            throw ValidationException::withMessages([
+                'status_karyawan' => 'Karyawan Resigned harus diproses melalui fitur reinstate.',
+            ]);
+        }
+
+        if (
+            $emailChanged
+            && (
+                ! $previousStatus?->supportsEmailChange()
+                || ! $newStatus->supportsEmailChange()
+            )
+        ) {
+            throw ValidationException::withMessages([
+                'email' => 'Email hanya dapat diubah untuk karyawan PKWT, PKWTT, atau Dirumahkan.',
+            ]);
+        }
 
         if ($this->salaryVisibility->shouldMaskSalary($karyawan, $request->user())) {
             $attributes = [
@@ -338,7 +411,21 @@ class EmployeeController extends Controller
             ];
         }
 
-        DB::transaction(function () use ($attributes, $karyawan, $request, $salaryBefore): void {
+        DB::transaction(function () use (
+            $attributes,
+            $karyawan,
+            $request,
+            $salaryBefore,
+            $previousStatus,
+            $previousJoinDate,
+            $previousResignedAt,
+            $previousBlacklistedAt,
+            $previousEmail,
+            $newStatus,
+            $emailChanged,
+            &$emailSync,
+        ): void {
+            $snapshot = $this->employment->snapshot($karyawan);
             $karyawan->update([
                 ...$attributes,
                 'outsource' => karyawan_outsource(),
@@ -349,19 +436,92 @@ class EmployeeController extends Controller
                 $salaryBefore,
                 $request->user(),
             );
+
+            if ($emailChanged) {
+                $emailSync = $this->employment->syncEmailChange(
+                    $karyawan->refresh(),
+                    $previousEmail,
+                    (string) $karyawan->email,
+                );
+            }
+
+            if (
+                $previousStatus !== $newStatus
+                && in_array($newStatus, [KaryawanStatus::Resigned, KaryawanStatus::Blacklist], true)
+            ) {
+                if ($previousJoinDate === null) {
+                    throw ValidationException::withMessages([
+                        'tanggal_bergabung' => 'Tanggal bergabung wajib tersedia sebelum mengubah status.',
+                    ]);
+                }
+
+                $this->employment->recordStatusChange(
+                    employee: $karyawan->refresh(),
+                    previousStatus: $previousStatus,
+                    previousJoinDate: $previousJoinDate,
+                    previousResignedAt: $previousResignedAt,
+                    previousBlacklistedAt: $previousBlacklistedAt,
+                    previousEmail: $previousEmail,
+                    actor: $request->user(),
+                    snapshot: $snapshot,
+                );
+            }
         });
 
         if ($karyawan->only(array_keys($salaryBefore)) !== $salaryBefore) {
             $this->payrollService->refreshDraftPeriods();
         }
 
-        return redirect()
-            ->route('admin.employees.index')
-            ->with('toast', [
+        $toast = $emailSync !== null && ($emailSync['user_found'] ?? false) === false
+            ? [
+                'type' => 'warning',
+                'title' => 'Data karyawan diperbarui',
+                'message' => 'Email payroll berubah, tetapi akun Presensi tidak ditemukan.',
+            ]
+            : [
                 'type' => 'success',
                 'title' => 'Karyawan diperbarui',
                 'message' => "Perubahan data {$karyawan->nama} berhasil disimpan.",
-            ]);
+            ];
+
+        return redirect()
+            ->route('admin.employees.index')
+            ->with('toast', $toast);
+    }
+
+    public function reinstate(
+        ReinstateEmployeeRequest $request,
+        Karyawan $karyawan,
+    ): RedirectResponse {
+        $event = $this->employment->reinstate(
+            $karyawan,
+            $request->validated(),
+            $request->user(),
+        );
+
+        return back()->with('employment_feedback', [
+            'type' => 'success',
+            'title' => 'Karyawan berhasil di-reinstate',
+            'message' => 'Akun presensi '
+                .($event->integration_response['email'] ?? $request->validated('new_email'))
+                .' sudah aktif dan email berisi password sementara telah dikirim. NIP final: '
+                .($event->integration_response['resolved_nip'] ?? $karyawan->refresh()->nip).'.',
+        ]);
+    }
+
+    public function undoStatus(
+        Request $request,
+        Karyawan $karyawan,
+    ): RedirectResponse {
+        Gate::authorize('update', $karyawan);
+
+        $event = $this->employment->undoLatest($karyawan, $request->user());
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'title' => 'Status karyawan dibatalkan',
+            'message' => $karyawan->refresh()->nama.' dikembalikan ke status '.$event->from_status.'.',
+        ]);
     }
 
     public function storeFile(EmployeeFileRequest $request, Karyawan $karyawan): RedirectResponse
@@ -489,9 +649,8 @@ class EmployeeController extends Controller
         $filename = 'Data_Karyawan_Khusus_'.now()->format('Ymd_His').'.xlsx';
         $path = $exporter->export(
             $query->lazy(500),
-            $filename,
-            $request->user(),
             $title,
+            $filename,
         );
 
         return response()

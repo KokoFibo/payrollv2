@@ -23,8 +23,7 @@ class GeminiQueryPlanner
         string $prompt,
         User $user,
         array $context = [],
-    ): array
-    {
+    ): array {
         $apiKey = trim((string) config('services.gemini.api_key', ''));
         $model = trim((string) config('services.gemini.model', ''));
 
@@ -45,6 +44,33 @@ class GeminiQueryPlanner
                     .' gunakan tanggal tersebut sebagai filter attendance_date. Jika prompt menyebut tanggal lain,'
                     .' gunakan tanggal yang disebut pengguna.'
                 : '';
+        $attendanceGuidance = $scope === AiSearchSchema::Attendance
+            ? <<<'PROMPT'
+
+Kamus istilah attendance yang wajib dipakai:
+- first_in = jam masuk kerja.
+- first_out = jam keluar kerja menuju istirahat, bukan jam pulang kerja.
+- second_in = jam kembali masuk kerja setelah istirahat.
+- second_out = jam pulang kerja reguler. Istilah "jam pulang" atau "checkout" memakai field ini.
+- overtime_in = jam mulai lembur atau OT in.
+- overtime_out = jam selesai lembur atau OT out.
+- last_out = punch keluar terakhir. Gunakan hanya jika pengguna meminta keluar terakhir, bukan untuk jam pulang biasa.
+- expected_check_in = jadwal masuk kerja.
+- expected_check_out = jadwal pulang kerja.
+- worked_hours = jam kerja aktual. overtime_hours = jam lembur.
+- late_minutes = menit terlambat. early_leave_minutes = menit pulang awal.
+- has_missing_punch = punch belum lengkap. requires_review = attendance perlu review.
+- shift day = shift pagi. shift night = shift malam.
+
+Aturan membaca jadwal:
+- Jadwal dan punch aktual adalah hal berbeda. expected_check_in dan expected_check_out adalah jadwal yang sudah dihitung sistem untuk tanggal dan karyawan tersebut.
+- Jangan menganggap semua karyawan memakai jadwal 08:00-17:00. Jadwal dapat berbeda karena profile, hari, shift, hari libur, pengecualian kalender, jadwal khusus, atau jadwal Ramadan.
+- Day offset 1 atau keterangan +1d berarti punch terjadi pada hari berikutnya, terutama untuk shift malam.
+- Istirahat dibaca dari pasangan first_out dan second_in. Jam pulang tidak boleh diambil dari first_out.
+- "Lembur" mengacu pada overtime_hours, overtime_in, atau overtime_out sesuai konteks. "Jam kerja" mengacu pada worked_hours.
+- Jika pengguna meminta data terlambat, gunakan late_minutes atau status terkait. Jika meminta pulang awal, gunakan early_leave_minutes.
+PROMPT
+            : '';
         $instruction = <<<'PROMPT'
 Kamu adalah query planner untuk aplikasi payroll. Kamu tidak memiliki akses database dan tidak boleh mengarang field.
 Hasilkan HANYA JSON object dengan bentuk:
@@ -65,6 +91,7 @@ PROMPT;
                     'text' => $instruction
                         ."\nScope: {$scope}\nDeskripsi: {$scopeDescription}"
                         .$contextDescription
+                        .$attendanceGuidance
                         ."\nField tersedia:\n".json_encode($fields, JSON_THROW_ON_ERROR)
                         ."\nPermintaan user:\n{$prompt}",
                 ]],

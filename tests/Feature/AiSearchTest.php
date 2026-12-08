@@ -367,3 +367,29 @@ test('attendance ai search maps shift pagi to the stored day shift', function ()
         ->assertJsonPath('rows.0.shift', 'Shift pagi')
         ->assertJsonPath('plan.filters.1.value', '%day%');
 });
+
+test('attendance ai planner explains schedule and punch terminology to gemini', function () {
+    Http::preventStrayRequests();
+    $admin = User::factory()->create(['role' => 5]);
+    fakeGeminiPlan([
+        'select' => ['attendance_date', 'first_in', 'second_out'],
+        'filters' => [],
+        'sorts' => [],
+    ]);
+
+    $this->actingAs($admin)
+        ->postJson(route('admin.attendance.ai-search.search'), [
+            'prompt' => 'Tampilkan jam masuk dan jam pulang',
+        ])
+        ->assertOk();
+
+    Http::assertSent(function ($request): bool {
+        $prompt = data_get($request->data(), 'contents.0.parts.0.text');
+
+        return is_string($prompt)
+            && str_contains($prompt, 'first_in = jam masuk kerja.')
+            && str_contains($prompt, 'second_out = jam pulang kerja reguler.')
+            && str_contains($prompt, 'first_out = jam keluar kerja menuju istirahat')
+            && str_contains($prompt, 'expected_check_in dan expected_check_out adalah jadwal');
+    });
+});

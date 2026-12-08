@@ -59,6 +59,7 @@ class HandleInertiaRequests extends Middleware
             ],
             'flash' => [
                 'toast' => fn () => $request->session()->get('toast'),
+                'employment_feedback' => fn () => $request->session()->get('employment_feedback'),
             ],
             'app' => [
                 'name' => config('app.name', 'Payroll'),

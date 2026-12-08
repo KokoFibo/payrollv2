@@ -88,6 +88,10 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
         ->name('employees.show');
     Route::get('/employees/{karyawan}/edit', [EmployeeController::class, 'edit'])->name('employees.edit');
     Route::put('/employees/{karyawan}', [EmployeeController::class, 'update'])->name('employees.update');
+    Route::post('/employees/{karyawan}/reinstate', [EmployeeController::class, 'reinstate'])
+        ->name('employees.reinstate');
+    Route::post('/employees/{karyawan}/undo-status', [EmployeeController::class, 'undoStatus'])
+        ->name('employees.undo-status');
     Route::post('/employees/{karyawan}/files', [EmployeeController::class, 'storeFile'])->name('employees.files.store');
     Route::delete('/employees/{karyawan}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
 
@@ -113,6 +117,9 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
         Route::patch('/{applicant}/status', [ApplicantController::class, 'updateStatus'])
             ->whereNumber('applicant')
             ->name('status.update');
+        Route::post('/{applicant}/undo-acceptance', [ApplicantController::class, 'undoAcceptance'])
+            ->whereNumber('applicant')
+            ->name('undo-acceptance');
         Route::delete('/{applicant}', [ApplicantController::class, 'destroy'])
             ->whereNumber('applicant')
             ->name('destroy');

@@ -2,6 +2,7 @@
 
 use App\Enums\ApplicantStatus;
 use App\Enums\KaryawanStatus;
+use App\Models\ApplicantAcceptanceEvent;
 use App\Models\ApplicantCompany;
 use App\Models\ApplicantData;
 use App\Models\Company;
@@ -11,6 +12,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -19,8 +21,35 @@ uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     config(['payroll.company_code' => 'factory']);
+    config([
+        'services.presensi_internal.base_url' => 'https://presensi.test/api/v1',
+        'services.presensi_internal.token' => 'service-token',
+    ]);
     Storage::fake('applicant_s3');
     Storage::fake('payroll_s3');
+    Http::preventStrayRequests();
+    Http::fake(function ($request) {
+        if (str_ends_with($request->url(), '/internal/applicant-provisioning/remove')) {
+            return Http::response([
+                'message' => 'Akun applicant dihapus permanen.',
+                'user_found' => true,
+            ]);
+        }
+
+        if ($request['email'] === 'failed-account@example.com') {
+            return Http::response([
+                'message' => 'Email applicant sudah digunakan oleh akun presensi lain.',
+            ], 422);
+        }
+
+        return Http::response([
+            'user_id' => 501,
+            'email' => $request['email'],
+            'nip' => $request['nip'],
+            'account_created' => true,
+            'email_sent' => true,
+        ]);
+    });
 
     prepareApplicantDatabase();
 });
@@ -92,6 +121,7 @@ test('accepting applicant creates employee without company and copies files', fu
     $employee = Karyawan::withoutGlobalScopes()
         ->where('source_applicant_id', $applicant->id)
         ->firstOrFail();
+    $acceptance = ApplicantAcceptanceEvent::query()->latest('id')->firstOrFail();
     $bucketFiles = Storage::disk('payroll_s3')
         ->allFiles("employees/factory/{$applicant->applicant_id}");
 
@@ -112,7 +142,16 @@ test('accepting applicant creates employee without company and copies files', fu
         ->and($applicant->fresh()->recruitment_status)->toBe(ApplicantStatus::Accepted)
         ->and(Company::query()->count())->toBe(0)
         ->and($bucketFiles)->toHaveCount(1)
-        ->and($bucketFiles[0])->toStartWith("employees/factory/{$applicant->applicant_id}/");
+        ->and($bucketFiles[0])->toStartWith("employees/factory/{$applicant->applicant_id}/")
+        ->and($acceptance->integration_status)->toBe('completed')
+        ->and($acceptance->employee_nip)->toBe($employee->nip)
+        ->and($acceptance->presensi_user_id)->toBe(501)
+        ->and($acceptance->undo_deadline_at->toDateTimeString())->toBe('2026-11-28 16:00:00');
+
+    Http::assertSent(fn ($request): bool => $request->url() === 'https://presensi.test/api/v1/internal/applicant-provisioning'
+        && $request['db_code'] === 'factory'
+        && $request['nip'] === $employee->nip
+        && $request['email'] === 'accepted@example.com');
 
     $rawApplicant = DB::connection('applicant')->table('applicantdatas')->where('id', $applicant->id)->first();
     $rawEmployee = DB::table('karyawans')->where('id', $employee->id)->first();
@@ -136,7 +175,8 @@ test('accepting applicant creates employee without company and copies files', fu
 
     expect(Karyawan::withoutGlobalScopes()->where('source_applicant_id', $applicant->id)->count())->toBe(1)
         ->and(Storage::disk('payroll_s3')->allFiles("employees/factory/{$applicant->applicant_id}"))
-        ->toHaveCount(1);
+        ->toHaveCount(1)
+        ->and(ApplicantAcceptanceEvent::query()->count())->toBe(1);
 });
 
 test('accepting applicant rejects a NIK with a prior resigned or blacklist record', function (
@@ -190,6 +230,130 @@ test('accepting applicant rejects a missing identity number', function () {
         ]);
 
     expect(Karyawan::withoutGlobalScopes()->where('source_applicant_id', $applicant->id)->exists())->toBeFalse();
+});
+
+test('accepted applicant status is locked and must use undo', function () {
+    $company = createApplicantCompany('factory', 'Yifang Factory');
+    $applicant = createApplicant($company, [
+        'email' => 'accepted@example.com',
+    ]);
+    $admin = User::factory()->create(['role' => 6]);
+
+    $this->actingAs($admin)
+        ->patch(route('admin.applicants.status.update', $applicant->id), [
+            'status' => ApplicantStatus::Accepted->value,
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($admin)
+        ->patch(route('admin.applicants.status.update', $applicant->id), [
+            'status' => ApplicantStatus::Interview->value,
+        ])
+        ->assertSessionHasErrors([
+            'status' => 'Applicant yang sudah diterima harus dibatalkan melalui fitur undo.',
+        ]);
+
+    expect($applicant->fresh()->recruitment_status)->toBe(ApplicantStatus::Accepted);
+});
+
+test('acceptance can be undone within six hours and removes employee and presensi account', function () {
+    $this->travelTo('2026-11-28 10:00:00');
+    $company = createApplicantCompany('factory', 'Yifang Factory');
+    $applicant = createApplicant($company, [
+        'nama' => 'Undo Candidate',
+        'email' => 'undo-candidate@example.com',
+    ]);
+    Storage::disk('applicant_s3')->put(
+        "Applicants/factory/{$applicant->applicant_id}/ktp.webp",
+        'source-image',
+    );
+    $applicant->files()->create([
+        'type' => 'ktp',
+        'originalName' => 'ktp.webp',
+        'filename' => "Applicants/factory/{$applicant->applicant_id}/ktp.webp",
+    ]);
+    $admin = User::factory()->create(['role' => 6]);
+
+    $this->actingAs($admin)
+        ->patch(route('admin.applicants.status.update', $applicant->id), [
+            'status' => ApplicantStatus::Accepted->value,
+        ])
+        ->assertSessionHasNoErrors();
+
+    $employee = Karyawan::withoutGlobalScopes()
+        ->where('source_applicant_id', $applicant->id)
+        ->firstOrFail();
+    $event = ApplicantAcceptanceEvent::query()->firstOrFail();
+
+    $this->actingAs($admin)
+        ->post(route('admin.applicants.undo-acceptance', $applicant->id))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $this->assertModelMissing($employee);
+    expect($applicant->refresh()->recruitment_status)->toBe(ApplicantStatus::Applied)
+        ->and(Storage::disk('payroll_s3')->allFiles("employees/factory/{$applicant->applicant_id}"))->toBe([]);
+    expect($event->refresh())
+        ->undone_at->not->toBeNull()
+        ->undone_by->toBe($admin->id);
+
+    Http::assertSent(fn ($request): bool => $request->url() === 'https://presensi.test/api/v1/internal/applicant-provisioning/remove'
+        && $request['operation_id'] === $event->operation_id
+        && $request['user_id'] === 501
+        && $request['nip'] === $employee->nip);
+});
+
+test('acceptance undo is rejected after six hours', function () {
+    $this->travelTo('2026-11-28 10:00:00');
+    $company = createApplicantCompany('factory', 'Yifang Factory');
+    $applicant = createApplicant($company, ['email' => 'expired-undo@example.com']);
+    $admin = User::factory()->create(['role' => 6]);
+
+    $this->actingAs($admin)
+        ->patch(route('admin.applicants.status.update', $applicant->id), [
+            'status' => ApplicantStatus::Accepted->value,
+        ])
+        ->assertSessionHasNoErrors();
+
+    $employee = Karyawan::withoutGlobalScopes()
+        ->where('source_applicant_id', $applicant->id)
+        ->firstOrFail();
+    $this->travelTo(now()->addHours(7));
+
+    $this->actingAs($admin)
+        ->post(route('admin.applicants.undo-acceptance', $applicant->id))
+        ->assertSessionHasErrors('undo');
+
+    $this->assertModelExists($employee);
+    expect($applicant->refresh()->recruitment_status)->toBe(ApplicantStatus::Accepted);
+});
+
+test('failed presensi account provisioning rolls back applicant acceptance', function () {
+    $company = createApplicantCompany('factory', 'Yifang Factory');
+    $applicant = createApplicant($company, [
+        'email' => 'failed-account@example.com',
+    ]);
+    Storage::disk('applicant_s3')->put(
+        "Applicants/factory/{$applicant->applicant_id}/ktp.webp",
+        'source-image',
+    );
+    $applicant->files()->create([
+        'type' => 'ktp',
+        'originalName' => 'ktp.webp',
+        'filename' => "Applicants/factory/{$applicant->applicant_id}/ktp.webp",
+    ]);
+
+    $this->actingAs(User::factory()->create(['role' => 6]))
+        ->patch(route('admin.applicants.status.update', $applicant->id), [
+            'status' => ApplicantStatus::Accepted->value,
+        ])
+        ->assertSessionHasErrors('status');
+
+    expect($applicant->fresh()->recruitment_status)->toBe(ApplicantStatus::Applied)
+        ->and(Karyawan::withoutGlobalScopes()->where('source_applicant_id', $applicant->id)->exists())->toBeFalse()
+        ->and(Storage::disk('payroll_s3')->allFiles("employees/factory/{$applicant->applicant_id}"))->toBe([]);
+    expect(ApplicantAcceptanceEvent::query()->latest('id')->firstOrFail())
+        ->integration_status->toBe('failed');
 });
 
 test('admin can upload a pdf employee document directly to the legacy bucket', function () {

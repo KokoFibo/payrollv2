@@ -14,11 +14,10 @@ use Inertia\Response;
 
 class UserController extends Controller
 {
-    private const USER_MANAGER_ROLES = [7, 8];
-
     public function index(Request $request): Response
     {
         Gate::authorize('manage-users');
+        $actor = $request->user();
 
         $search = trim((string) $request->query('search', ''));
         $role = (string) $request->query('role', '');
@@ -46,6 +45,7 @@ class UserController extends Controller
                 'language' => $user->language,
                 'email_verified' => $user->email_verified_at !== null,
                 'is_current_user' => $request->user()->is($user),
+                'can_manage' => $actor->canManageUser($user),
             ]);
 
         return Inertia::render('Users/Index', [
@@ -55,7 +55,7 @@ class UserController extends Controller
                 'role' => $role,
             ],
             'roles' => Role::query()
-                ->whereIn('id', [3, 4, 5, 6, 7, 8])
+                ->whereIn('id', $actor->manageableRoleIds())
                 ->orderByDesc('id')
                 ->get(['id', 'name'])
                 ->map(fn (Role $role): array => [
@@ -66,7 +66,9 @@ class UserController extends Controller
             'stats' => [
                 'total' => User::query()->count(),
                 'admins' => User::query()->whereIn('role', [5, 6, 7, 8])->count(),
-                'privileged' => User::query()->whereIn('role', self::USER_MANAGER_ROLES)->count(),
+                'privileged' => User::query()
+                    ->whereIn('role', User::USER_MANAGEMENT_ROLES)
+                    ->count(),
             ],
         ]);
     }
@@ -92,7 +94,10 @@ class UserController extends Controller
     {
         $validated = $request->validated();
 
-        if ($request->user()->is($user) && ! in_array((int) $validated['role'], self::USER_MANAGER_ROLES, true)) {
+        if (
+            $request->user()->is($user)
+            && ! in_array((int) $validated['role'], User::USER_MANAGEMENT_ROLES, true)
+        ) {
             return back()->withErrors([
                 'role' => 'Anda tidak dapat menurunkan role akun yang sedang digunakan.',
             ]);
@@ -120,6 +125,7 @@ class UserController extends Controller
     public function destroy(Request $request, User $user): RedirectResponse
     {
         Gate::authorize('manage-users');
+        abort_unless($request->user()->canManageUser($user), 403);
 
         if ($request->user()->is($user)) {
             return back()->withErrors([

@@ -48,10 +48,14 @@ test('attendance schedule guide workbook contains the QC aging rules', function 
     expect($sharedStrings.$rulesSheet)
         ->toContain('kerja dasar 7 jam + subsidi OT 1 jam')
         ->toContain('OT 3,5 - 1 = 2,5 jam')
-        ->toContain('Mulai 05:00 adalah kelompok 2 normal')
-        ->toContain('Jangan memaksa lembur mulai 17:00 atau 18:00')
+        ->toContain('Hitung kelompok 1 sebelum 05:00')
+        ->toContain('Hitung lembur dari overtime in sampai overtime out')
         ->toContain('Shift malam pulang sebelum 05:00 tidak mendapat bonus')
         ->toContain('Jika salah satunya kosong, record wajib review')
         ->toContain('mengikuti pengaturan Toleransi keterlambatan attendance')
+        ->toContain('11:30-11:59 tetap Istirahat 1')
+        ->toContain('menghasilkan 6 jam kerja dan 4 jam lembur')
+        ->toContain('Jeda 17:02-17:56 tidak dihitung')
+        ->toContain('Pasangan overtime in sampai overtime out dihitung terpisah')
         ->not->toContain('Keterlambatan sampai 3 menit');
 });

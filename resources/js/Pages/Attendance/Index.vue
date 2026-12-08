@@ -56,6 +56,8 @@ const aiResult = ref(null);
 const aiToken = ref("");
 const aiLoading = ref(false);
 const aiError = ref("");
+const aiSearchStorageKey = "attendance.ai-search-visible";
+const aiSearchVisible = ref(readAiSearchVisibility());
 let deletedPunchTimeout = null;
 const filters = reactive(normalizedFilterState(props.filters));
 const uploadProgress = computed(() => uploadForm.progress?.percentage ?? 0);
@@ -71,6 +73,14 @@ const activeFilterCount = computed(() => [
     filters.reviewOnly,
     filters.notAttendingOnly,
 ].filter(Boolean).length);
+
+watch(aiSearchVisible, (visible) => {
+    try {
+        window.localStorage.setItem(aiSearchStorageKey, visible ? "1" : "0");
+    } catch {
+        // Browser storage can be unavailable in private or restricted contexts.
+    }
+});
 const importSections = [
     { label: "Rekap Absensi", value: "rekap", icon: "pi pi-upload" },
     { label: "Database Source", value: "database", icon: "pi pi-database" },
@@ -283,6 +293,22 @@ async function runAiSearch(page = 1, perPage = 25, reuseQuery = false) {
     } finally {
         aiLoading.value = false;
     }
+}
+
+function readAiSearchVisibility() {
+    if (typeof window === "undefined") {
+        return false;
+    }
+
+    try {
+        return window.localStorage.getItem(aiSearchStorageKey) === "1";
+    } catch {
+        return false;
+    }
+}
+
+function toggleAiSearch() {
+    aiSearchVisible.value = !aiSearchVisible.value;
 }
 
 function submitAiSearch() {
@@ -1271,52 +1297,72 @@ function statusSeverity(status) {
                     </SearchFilterToolbar>
 
                     <div class="mt-5 border-t border-slate-200 pt-5 dark:border-slate-800">
-                        <div class="mb-2 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                             <div>
                                 <p class="text-sm font-bold text-slate-900 dark:text-white">AI Search Attendance</p>
                                 <p class="text-xs text-slate-500 dark:text-slate-400">
-                                    Tekan Enter atau Search. Hasil AI tampil pada tabel yang sama.
+                                    Cari attendance memakai bahasa sehari-hari. Pilihan tampil atau sembunyi disimpan di browser ini.
                                 </p>
                             </div>
-                            <Button
-                                v-if="aiResult"
-                                label="Kembali ke attendance normal"
-                                icon="pi pi-times"
-                                size="small"
-                                text
-                                severity="secondary"
-                                @click="clearAiSearch"
-                            />
-                        </div>
-                        <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="submitAiSearch">
-                            <div class="relative flex-1">
-                                <i class="pi pi-sparkles absolute left-3 top-1/2 -translate-y-1/2 text-brand-500" />
-                                <InputText
-                                    v-model="aiPrompt"
-                                    placeholder="Tampilkan attendance hari ini yang punch tidak lengkap"
-                                    class="h-11 w-full pl-9"
+                            <div class="flex flex-wrap gap-2">
+                                <Button
+                                    v-if="aiResult"
+                                    label="Tutup hasil AI"
+                                    icon="pi pi-times"
+                                    size="small"
+                                    outlined
+                                    severity="secondary"
+                                    class="w-full sm:w-auto"
+                                    @click="clearAiSearch"
+                                />
+                                <Button
+                                    :label="aiSearchVisible ? 'Sembunyikan AI Search' : 'AI Search'"
+                                    :icon="aiSearchVisible ? 'pi pi-eye-slash' : 'pi pi-sparkles'"
+                                    size="small"
+                                    outlined
+                                    severity="secondary"
+                                    class="w-full sm:w-auto"
+                                    aria-controls="attendance-ai-search-panel"
+                                    :aria-expanded="aiSearchVisible"
+                                    @click="toggleAiSearch"
                                 />
                             </div>
-                            <Button
-                                type="submit"
-                                label="Search"
-                                icon="pi pi-search"
-                                class="h-11 w-full sm:w-auto"
-                                :loading="aiLoading"
-                            />
-                            <Button
-                                v-if="aiResult"
-                                label="Export Excel"
-                                icon="pi pi-file-excel"
-                                severity="success"
-                                outlined
-                                class="h-11 w-full sm:w-auto"
-                                @click="exportAiSearch"
-                            />
-                        </form>
-                        <Message v-if="aiError" severity="error" :closable="false" class="mt-3">
-                            {{ aiError }}
-                        </Message>
+                        </div>
+                        <div
+                            v-if="aiSearchVisible"
+                            id="attendance-ai-search-panel"
+                            class="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700 dark:bg-slate-950/30 sm:p-4"
+                        >
+                            <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="submitAiSearch">
+                                <div class="relative flex-1">
+                                    <i class="pi pi-sparkles absolute left-3 top-1/2 -translate-y-1/2 text-brand-500" />
+                                    <InputText
+                                        v-model="aiPrompt"
+                                        placeholder="Tampilkan attendance hari ini yang punch tidak lengkap"
+                                        class="h-11 w-full pl-9"
+                                    />
+                                </div>
+                                <Button
+                                    type="submit"
+                                    label="Search"
+                                    icon="pi pi-search"
+                                    class="h-11 w-full sm:w-auto"
+                                    :loading="aiLoading"
+                                />
+                                <Button
+                                    v-if="aiResult"
+                                    label="Export Excel"
+                                    icon="pi pi-file-excel"
+                                    severity="success"
+                                    outlined
+                                    class="h-11 w-full sm:w-auto"
+                                    @click="exportAiSearch"
+                                />
+                            </form>
+                            <Message v-if="aiError" severity="error" :closable="false" class="mt-3">
+                                {{ aiError }}
+                            </Message>
+                        </div>
                     </div>
                 </template>
             </Card>

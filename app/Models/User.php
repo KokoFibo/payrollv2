@@ -18,6 +18,17 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
+    public const ROLE_SUPER_ADMIN = 7;
+
+    public const ROLE_DEVELOPER = 8;
+
+    public const USER_MANAGEMENT_ROLES = [
+        self::ROLE_SUPER_ADMIN,
+        self::ROLE_DEVELOPER,
+    ];
+
+    public const ASSIGNABLE_ROLE_IDS = [3, 4, 5, 6, 7, 8];
+
     /**
      * Get the attributes that should be cast.
      *
@@ -37,5 +48,25 @@ class User extends Authenticatable
     public function assignedRole(): BelongsTo
     {
         return $this->belongsTo(Role::class, 'role');
+    }
+
+    /**
+     * @return list<int>
+     */
+    public function manageableRoleIds(): array
+    {
+        if ((int) $this->role === self::ROLE_DEVELOPER) {
+            return self::ASSIGNABLE_ROLE_IDS;
+        }
+
+        return array_values(array_filter(
+            self::ASSIGNABLE_ROLE_IDS,
+            fn (int $roleId): bool => $roleId !== self::ROLE_DEVELOPER,
+        ));
+    }
+
+    public function canManageUser(User $user): bool
+    {
+        return in_array((int) $user->role, $this->manageableRoleIds(), true);
     }
 }

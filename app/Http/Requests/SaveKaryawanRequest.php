@@ -11,6 +11,7 @@ use App\Support\KaryawanOptions;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class SaveKaryawanRequest extends FormRequest
 {
@@ -164,6 +165,39 @@ class SaveKaryawanRequest extends FormRequest
             'pendidikan' => ['nullable', Rule::in(KaryawanOptions::PENDIDIKAN)],
             'jurusan' => ['nullable', 'string', 'max:100'],
             'nama_kampus' => ['nullable', 'string', 'max:255'],
+        ];
+    }
+
+    /**
+     * @return array<int, callable(Validator): void>
+     */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator): void {
+                $employee = $this->route('karyawan');
+
+                if (! $employee instanceof Karyawan || $validator->errors()->hasAny(['email', 'status_karyawan'])) {
+                    return;
+                }
+
+                $oldEmail = mb_strtolower(trim((string) $employee->email));
+                $newEmail = mb_strtolower(trim((string) $this->input('email')));
+                $targetStatus = KaryawanStatus::tryFrom((string) $this->input('status_karyawan'));
+
+                if (
+                    $oldEmail !== $newEmail
+                    && (
+                        ! $employee->status_karyawan?->supportsEmailChange()
+                        || ! $targetStatus?->supportsEmailChange()
+                    )
+                ) {
+                    $validator->errors()->add(
+                        'email',
+                        'Email hanya dapat diubah untuk karyawan PKWT, PKWTT, atau Dirumahkan.',
+                    );
+                }
+            },
         ];
     }
 
