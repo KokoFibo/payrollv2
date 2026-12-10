@@ -46,6 +46,10 @@ class PayrollAuditService
         'payroll_attendance_exemption_created' => 'Exemption presensi dibuat',
         'payroll_attendance_exemption_updated' => 'Exemption presensi diubah',
         'payroll_attendance_exemption_deleted' => 'Exemption presensi dihapus',
+        'annual_leave_policy_created' => 'Kebijakan cuti tahunan dibuat',
+        'annual_leave_policy_updated' => 'Kebijakan cuti tahunan diubah',
+        'annual_leave_policy_deleted' => 'Kebijakan cuti tahunan dihapus',
+        'leave_balance_adjusted' => 'Saldo cuti tahunan dikoreksi',
     ];
 
     public const EMPLOYEE_FIELDS = [
@@ -146,6 +150,7 @@ class PayrollAuditService
         'work_days' => 'Hari kerja',
         'paid_leave_days' => 'Cuti dibayar',
         'unpaid_leave_days' => 'Cuti tidak dibayar',
+        'annual_leave_days' => 'Cuti tahunan',
         'worked_hours' => 'Jam kerja',
         'overtime_hours' => 'Jam overtime',
         'night_shift_units' => 'Unit shift malam',

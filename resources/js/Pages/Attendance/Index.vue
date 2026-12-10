@@ -11,6 +11,7 @@ import EmptyState from "@/Components/Admin/EmptyState.vue";
 import FormField from "@/Components/Admin/FormField.vue";
 import EmployeeAutocomplete from "@/Components/Admin/EmployeeAutocomplete.vue";
 import AttendancePunchCell from "@/Components/Admin/AttendancePunchCell.vue";
+import FrontendTableCell from "@/Components/Admin/FrontendTableCell.vue";
 import SearchFilterToolbar from "@/Components/Admin/SearchFilterToolbar.vue";
 
 const props = defineProps({
@@ -23,6 +24,7 @@ const props = defineProps({
     scheduleGuide: { type: Object, required: true },
     dateInfo: { type: Object, required: true },
     manualHoursEnabled: { type: Boolean, required: true },
+    extraColumns: { type: Array, default: () => [] },
 });
 
 const confirm = useConfirm();
@@ -56,6 +58,9 @@ const aiResult = ref(null);
 const aiToken = ref("");
 const aiLoading = ref(false);
 const aiError = ref("");
+const visibleTableColumns = computed(() => props.extraColumns.filter(
+    (column) => !column.sticky && !["employee-actions", "attendance-actions", "payroll-detail"].includes(column.type),
+));
 const aiSearchStorageKey = "attendance.ai-search-visible";
 const aiSearchVisible = ref(readAiSearchVisibility());
 let deletedPunchTimeout = null;
@@ -1164,6 +1169,20 @@ function statusSeverity(status) {
         absent: "danger",
     }[status] || "secondary";
 }
+
+function extraColumnLabel(data, column) {
+    const value = data.extra_values?.[column.key];
+
+    if (value === null || value === undefined || value === "") {
+        return "-";
+    }
+
+    if (column.type === "minutes") {
+        return `${Number(value).toLocaleString("id-ID")} menit`;
+    }
+
+    return String(value);
+}
 </script>
 
 <template>
@@ -1533,6 +1552,16 @@ function statusSeverity(status) {
                                 </p>
                             </template>
                         </Column>
+                        <Column
+                            v-for="column in extraColumns"
+                            :key="`extra-${column.key}`"
+                            :field="column.sort"
+                            :header="column.label"
+                            sortable
+                            :style="{ minWidth: `${column.width}px` }"
+                        >
+                            <template #body="{ data }">{{ extraColumnLabel(data, column) }}</template>
+                        </Column>
                         <Column header="Aksi" frozen align-frozen="right" style="min-width: 110px">
                             <template #body>
                                 <span class="block text-center text-xs text-slate-400">Read only</span>
@@ -1842,6 +1871,19 @@ function statusSeverity(status) {
                                 </div>
                             </template>
                         </Column>
+                        <Column
+                            v-for="column in visibleTableColumns"
+                            :key="`config-${column.key}`"
+                            :field="column.sort"
+                            :header="column.label"
+                            :sortable="Boolean(column.sort)"
+                            :style="{ minWidth: `${column.width}px` }"
+                        >
+                            <template #body="{ data }">
+                                <FrontendTableCell page="attendance" :column="column" :data="data" />
+                            </template>
+                        </Column>
+                        <template v-if="false">
                         <Column field="status" header="Status" sortable style="min-width: 190px">
                             <template #body="{ data }">
                                 <div class="flex flex-wrap gap-1">
@@ -2034,6 +2076,17 @@ function statusSeverity(status) {
                                 <span v-else class="block text-center text-xs text-slate-400">—</span>
                             </template>
                         </Column>
+                        <Column
+                            v-for="column in extraColumns"
+                            :key="`not-attending-${column.key}`"
+                            :field="column.sort"
+                            :header="column.label"
+                            sortable
+                            :style="{ minWidth: `${column.width}px` }"
+                        >
+                            <template #body="{ data }">{{ extraColumnLabel(data, column) }}</template>
+                        </Column>
+                        </template>
                         <Column
                             header="Aksi"
                             frozen

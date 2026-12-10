@@ -5,14 +5,22 @@ import AdminLayout from "@/Layouts/AdminLayout.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 import StatCard from "@/Components/Admin/StatCard.vue";
 import EmptyState from "@/Components/Admin/EmptyState.vue";
+import FrontendTableCell from "@/Components/Admin/FrontendTableCell.vue";
 
 const props = defineProps({
     period: { type: Object, required: true },
     items: { type: Object, required: true },
+    extraColumns: { type: Array, default: () => [] },
+    tableSort: { type: Object, required: true },
 });
 
 const page = usePage();
 const expandedRows = ref([]);
+const sortField = ref(props.tableSort.field || null);
+const sortOrder = ref(props.tableSort.direction === "desc" ? -1 : 1);
+const visibleTableColumns = computed(() => props.extraColumns.filter(
+    (column) => !column.sticky && column.type !== "payroll-detail",
+));
 const canMutate = computed(() => (
     Number(page.props.auth?.user?.role) >= 7
     || !page.props.auth?.can?.mutationLocked
@@ -37,7 +45,24 @@ function markPaid() {
 }
 
 function onPage(event) {
-    router.get(route("admin.payroll.show", props.period.id), { page: event.page + 1 }, {
+    router.get(route("admin.payroll.show", props.period.id), {
+        page: event.page + 1,
+        sort: sortField.value,
+        direction: sortOrder.value === 1 ? "asc" : "desc",
+    }, {
+        preserveState: true,
+        preserveScroll: true,
+        replace: true,
+    });
+}
+
+function onSort(event) {
+    sortField.value = event.sortField || null;
+    sortOrder.value = event.sortOrder || 1;
+    router.get(route("admin.payroll.show", props.period.id), {
+        sort: sortField.value,
+        direction: sortOrder.value === 1 ? "asc" : "desc",
+    }, {
         preserveState: true,
         preserveScroll: true,
         replace: true,
@@ -56,6 +81,28 @@ function toggleRow(item) {
 
 function statusSeverity(status) {
     return { draft: "secondary", processed: "info", paid: "success" }[status] || "secondary";
+}
+
+function extraColumnLabel(data, column) {
+    const value = data.extra_values?.[column.key];
+
+    if (value === null || value === undefined || value === "") {
+        return "-";
+    }
+
+    if (column.type === "currency") {
+        return currency.format(Number(value));
+    }
+
+    if (column.type === "percent") {
+        return `${Number(value).toLocaleString("id-ID")}%`;
+    }
+
+    if (column.type === "number") {
+        return Number(value).toLocaleString("id-ID");
+    }
+
+    return String(value);
 }
 </script>
 
@@ -105,10 +152,39 @@ function statusSeverity(status) {
                     </div>
                 </template>
                 <template #content>
-                    <DataTable v-model:expanded-rows="expandedRows" :value="items.data" :paginator="true" :rows="items.per_page" :total-records="items.total" :first="(items.current_page - 1) * items.per_page" :lazy="true" scrollable scroll-height="680px" data-key="id" @page="onPage">
+                    <DataTable
+                        v-model:expanded-rows="expandedRows"
+                        :value="items.data"
+                        :paginator="true"
+                        :rows="items.per_page"
+                        :total-records="items.total"
+                        :first="(items.current_page - 1) * items.per_page"
+                        :lazy="true"
+                        :sort-field="sortField"
+                        :sort-order="sortOrder"
+                        sort-mode="single"
+                        scrollable
+                        scroll-height="680px"
+                        data-key="id"
+                        @page="onPage"
+                        @sort="onSort"
+                    >
                         <template #empty>
                             <EmptyState title="Tidak ada item payroll" description="Periode ini dibuat saat belum ada karyawan aktif." icon="pi pi-inbox" />
                         </template>
+                        <Column
+                            v-for="column in visibleTableColumns"
+                            :key="column.key"
+                            :field="column.sort"
+                            :header="column.label"
+                            :sortable="Boolean(column.sort)"
+                            :style="{ minWidth: `${column.width}px` }"
+                        >
+                            <template #body="{ data }">
+                                <FrontendTableCell page="payroll" :column="column" :data="data" />
+                            </template>
+                        </Column>
+                        <template v-if="false">
                         <Column header="Karyawan" style="min-width: 230px">
                             <template #body="{ data }">
                                 <p class="font-semibold text-slate-900 dark:text-white">{{ data.employee.name }}</p>
@@ -158,6 +234,17 @@ function statusSeverity(status) {
                         <Column header="Net" style="min-width: 140px">
                             <template #body="{ data }"><span class="font-extrabold text-slate-950 dark:text-white">{{ currency.format(data.net_salary) }}</span></template>
                         </Column>
+                        <Column
+                            v-for="column in extraColumns"
+                            :key="column.key"
+                            :field="column.sort"
+                            :header="column.label"
+                            sortable
+                            :style="{ minWidth: `${column.width}px` }"
+                        >
+                            <template #body="{ data }">{{ extraColumnLabel(data, column) }}</template>
+                        </Column>
+                        </template>
                         <Column header="Detail" style="width: 80px">
                             <template #body="{ data }"><Button icon="pi pi-search" text rounded severity="secondary" aria-label="Lihat rincian" @click="toggleRow(data)" /></template>
                         </Column>

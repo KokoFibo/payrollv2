@@ -289,14 +289,21 @@ class PayrollService
 
         $workedDays = round((float) $attendance->sum('worked_days'), 1);
         $paidLeaveDays = $attendance
-            ->filter(fn (AttendanceRecord $record): bool => $record->status === 'leave')
+            ->filter(fn (AttendanceRecord $record): bool => $record->leave_request_id !== null
+                ? $record->is_paid_absence
+                : $record->status === 'leave')
             ->count();
         $unpaidLeaveDays = $attendance
-            ->filter(fn (AttendanceRecord $record): bool => in_array(
-                $record->status,
-                ['sick', 'permission', 'absent'],
-                true,
+            ->filter(fn (AttendanceRecord $record): bool => (
+                $record->leave_request_id !== null
+                    ? in_array($record->status, ['leave', 'sick', 'permission'], true)
+                        && ! $record->is_paid_absence
+                    : in_array($record->status, ['sick', 'permission', 'absent'], true)
             ))
+            ->count();
+        $annualLeaveDays = $attendance
+            ->filter(fn (AttendanceRecord $record): bool => $record->leave_request_id !== null
+                && $record->is_paid_absence)
             ->count();
         $workedHours = round((float) $attendance->sum('worked_hours'), 1);
         $overtimeHours = round((float) $attendance->sum('overtime_hours'), 1);
@@ -434,6 +441,7 @@ class PayrollService
             'work_days' => $workedDays,
             'paid_leave_days' => $paidLeaveDays,
             'unpaid_leave_days' => $unpaidLeaveDays,
+            'annual_leave_days' => round((float) $annualLeaveDays, 1),
             'worked_hours' => $workedHours,
             'overtime_hours' => $overtimeHours,
             'holiday_worked_hours' => $holidayWorkedHours,

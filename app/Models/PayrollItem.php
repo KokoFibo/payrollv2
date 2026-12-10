@@ -87,6 +87,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'attendance_exempt',
     'attendance_exemption_id',
     'attendance_exempt_reason',
+    'annual_leave_days',
 ])]
 class PayrollItem extends Model
 {
@@ -128,6 +129,7 @@ class PayrollItem extends Model
             'calculation_breakdown' => 'array',
             'attendance_exempt' => 'boolean',
             'attendance_exemption_id' => 'integer',
+            'annual_leave_days' => 'decimal:1',
         ];
     }
 

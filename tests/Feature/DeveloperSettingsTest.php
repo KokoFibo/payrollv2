@@ -3,6 +3,7 @@
 use App\Models\Company;
 use App\Models\User;
 use App\Support\Payroll\KaryawanMigrationService;
+use Database\Seeders\SettingsSeeder;
 use Inertia\Testing\AssertableInertia as Assert;
 use Mockery\MockInterface;
 
@@ -43,8 +44,46 @@ test('developer settings render the selected master data resource', function () 
             ->where('resource', 'companies')
             ->where('sourceDatabase', 'legacy_payroll')
             ->has('records.data', 1)
+            ->where('applicationSettings.company_name', 'Yifang Factory')
             ->has('calendarOverrides', 0)
             ->has('specialWorkSchedules', 0));
+});
+
+test('developer can update organization and payroll parameters', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    $this->seed(SettingsSeeder::class);
+
+    $this->actingAs($developer)
+        ->put(route('admin.developer-settings.application-settings.update'), [
+            'company_name' => 'PT Payroll Baru',
+            'jp_salary_cap' => 12_000_000,
+            'jkk_company_rate' => 1.25,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $this->assertDatabaseHas('settings', [
+        'key' => 'company_name',
+        'value' => 'PT Payroll Baru',
+    ])->assertDatabaseHas('settings', [
+        'key' => 'jp_salary_cap',
+        'value' => '12000000',
+    ])->assertDatabaseHas('settings', [
+        'key' => 'jkk_company_rate',
+        'value' => '1.25',
+    ]);
+});
+
+test('non developers cannot update organization and payroll parameters', function () {
+    $superAdmin = User::factory()->create(['role' => 7]);
+
+    $this->actingAs($superAdmin)
+        ->put(route('admin.developer-settings.application-settings.update'), [
+            'company_name' => 'Tidak boleh',
+            'jp_salary_cap' => 10_000_000,
+            'jkk_company_rate' => 1,
+        ])
+        ->assertForbidden();
 });
 
 test('developer can create update and delete master data', function () {

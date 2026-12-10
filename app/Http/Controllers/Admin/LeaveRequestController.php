@@ -7,9 +7,11 @@ use App\Http\Requests\SaveLeaveRequestRequest;
 use App\Models\LeaveRequest;
 use App\Support\Attendance\LeaveAttachmentStorage;
 use App\Support\Attendance\LeaveRequestService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -59,6 +61,11 @@ class LeaveRequestController extends Controller
                 'starts_on' => $leaveRequest->starts_on->toDateString(),
                 'ends_on' => $leaveRequest->ends_on->toDateString(),
                 'total_days' => $leaveRequest->total_days,
+                'use_annual_leave' => $leaveRequest->use_annual_leave,
+                'annual_leave_days' => (float) $leaveRequest->annual_leave_days,
+                'unpaid_absence_days' => (float) $leaveRequest->unpaid_absence_days,
+                'payroll_status' => $leaveRequest->payroll_status,
+                'balance_year' => $leaveRequest->balance_year,
                 'reason' => $leaveRequest->reason,
                 'notes' => $leaveRequest->notes,
                 'attachment_name' => $leaveRequest->attachment_name,
@@ -95,6 +102,25 @@ class LeaveRequestController extends Controller
                 'title' => 'Pengajuan disimpan',
                 'message' => "{$leaveRequest->total_days} hari kerja dicatat untuk {$leaveRequest->karyawan->nama}.",
             ]);
+    }
+
+    public function preview(
+        Request $request,
+        LeaveRequestService $service,
+    ): JsonResponse {
+        Gate::authorize('manage-leave-requests');
+        $validated = $request->validate([
+            'karyawan_id' => ['required', 'integer', 'exists:karyawans,id'],
+            'type' => ['required', Rule::in(array_keys(LeaveRequest::TYPES))],
+            'starts_on' => ['required', 'date'],
+            'ends_on' => ['required', 'date', 'after_or_equal:starts_on'],
+            'use_annual_leave' => ['sometimes', 'boolean'],
+        ]);
+
+        return response()->json($service->preview(
+            $validated,
+            $request->user(),
+        ));
     }
 
     public function update(

@@ -20,6 +20,7 @@ use App\Support\Attendance\AttendancePolicySettings;
 use App\Support\Attendance\AttendanceRecordEditor;
 use App\Support\Attendance\AttendanceScheduleGuideData;
 use App\Support\Attendance\NationalHolidayResolver;
+use App\Support\FrontendTableColumnSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -40,6 +41,7 @@ class AttendanceController extends Controller
 
     public function __construct(
         private AttendancePolicySettings $attendancePolicySettings,
+        private readonly FrontendTableColumnSettings $tableColumns,
     ) {}
 
     private const SORT_COLUMNS = [
@@ -63,6 +65,13 @@ class AttendanceController extends Controller
         'notes' => 'attendance_records.notes',
         'has_missing_punch' => 'attendance_records.has_missing_punch',
         'monthly_review_count' => 'monthly_review_count',
+        'employee.company' => 'employee_companies.name',
+        'employee.directorate' => 'employee_directorates.name',
+        'employee.department' => 'employee_departments.name',
+        'employee.position' => 'employee_jabatans.name',
+        'expected_check_in' => 'attendance_records.expected_check_in',
+        'expected_check_out' => 'attendance_records.expected_check_out',
+        'early_leave_minutes' => 'attendance_records.early_leave_minutes',
     ];
 
     public function index(
@@ -258,6 +267,7 @@ class AttendanceController extends Controller
                 'departments' => $departmentOptions,
                 'jabatans' => $jabatanOptions,
             ],
+            'extraColumns' => $this->tableColumns->visibleColumns('attendance'),
             'dateInfo' => [
                 'isSunday' => $attendanceDateValue->isSunday(),
                 'isHoliday' => $nationalHoliday !== null,
@@ -585,7 +595,7 @@ class AttendanceController extends Controller
      */
     private function attendanceRow(AttendanceRecord $record): array
     {
-        return [
+        $row = [
             'id' => $record->id,
             'has_attendance' => true,
             'manual_hours_editable' => $record->leave_request_id === null,
@@ -662,6 +672,9 @@ class AttendanceController extends Controller
                 'position' => $record->karyawan->jabatan?->name,
             ],
         ];
+        $row['extra_values'] = $this->tableColumns->extraValues($row, 'attendance');
+
+        return $row;
     }
 
     private function filteredQuery(
@@ -692,6 +705,10 @@ class AttendanceController extends Controller
 
         return $this->dayQuery($attendanceDate)
             ->leftJoin('karyawans as employees', 'employees.id', '=', 'attendance_records.karyawan_id')
+            ->leftJoin('companies as employee_companies', 'employee_companies.id', '=', 'employees.company_id')
+            ->leftJoin('directorates as employee_directorates', 'employee_directorates.id', '=', 'employees.directorate_id')
+            ->leftJoin('departments as employee_departments', 'employee_departments.id', '=', 'employees.department_id')
+            ->leftJoin('jabatans as employee_jabatans', 'employee_jabatans.id', '=', 'employees.jabatan_id')
             ->select('attendance_records.*')
             ->selectSub($monthlyReviewCount, 'monthly_review_count')
             ->with([
@@ -802,18 +819,18 @@ class AttendanceController extends Controller
         $rows = $attendanceRows
             ->concat($withoutRecords)
             ->sort(function (array $left, array $right) use ($sort, $direction): int {
-                $leftName = (string) ($left['employee']['name'] ?? '');
-                $rightName = (string) ($right['employee']['name'] ?? '');
-                $leftNip = (string) ($left['employee']['nip'] ?? '');
-                $rightNip = (string) ($right['employee']['nip'] ?? '');
-                $comparison = $sort === 'employee.name'
-                    ? strcasecmp($leftName, $rightName)
-                    : strnatcasecmp($leftNip, $rightNip);
-                $comparison = $comparison !== 0
-                    ? $comparison
-                    : ($sort === 'employee.name'
-                        ? strnatcasecmp($leftNip, $rightNip)
-                        : strcasecmp($leftName, $rightName));
+                $leftValue = data_get($left, $sort);
+                $rightValue = data_get($right, $sort);
+                $comparison = is_numeric($leftValue) && is_numeric($rightValue)
+                    ? ((float) $leftValue <=> (float) $rightValue)
+                    : strnatcasecmp((string) $leftValue, (string) $rightValue);
+
+                if ($comparison === 0) {
+                    $comparison = strnatcasecmp(
+                        (string) data_get($left, 'employee.nip'),
+                        (string) data_get($right, 'employee.nip'),
+                    );
+                }
 
                 return $direction === 'desc' ? -$comparison : $comparison;
             })
@@ -837,7 +854,7 @@ class AttendanceController extends Controller
      */
     private function notRecordedRow(Karyawan $employee, string $attendanceDate): array
     {
-        return [
+        $row = [
             'id' => null,
             'has_attendance' => false,
             'manual_hours_editable' => false,
@@ -900,6 +917,9 @@ class AttendanceController extends Controller
                 'position' => $employee->jabatan?->name,
             ],
         ];
+        $row['extra_values'] = $this->tableColumns->extraValues($row, 'attendance');
+
+        return $row;
     }
 
     private function notAttendingCount(string $attendanceDate): int

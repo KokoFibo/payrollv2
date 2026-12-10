@@ -8,6 +8,7 @@ use App\Models\Karyawan;
 use App\Models\PayrollAdjustmentApplication;
 use App\Models\PayrollItem;
 use App\Models\PayrollPeriod;
+use App\Support\FrontendTableColumnSettings;
 use App\Support\Payroll\PayrollService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,6 +19,10 @@ use Inertia\Response;
 
 class PayrollController extends Controller
 {
+    public function __construct(
+        private readonly FrontendTableColumnSettings $tableColumns,
+    ) {}
+
     public function index(Request $request): Response
     {
         Gate::authorize('manage-payroll');
@@ -86,15 +91,28 @@ class PayrollController extends Controller
     {
         Gate::authorize('manage-payroll');
 
-        $items = $payrollPeriod->items()
+        $sortMap = collect(config('frontend_tables.pages.payroll.columns', []))
+            ->filter(fn (array $column): bool => isset($column['sort']))
+            ->mapWithKeys(fn (array $column): array => [$column['sort'] => $column['sort']])
+            ->all();
+        $sortField = (string) $request->query('sort', '');
+        $sortDirection = strtolower((string) $request->query('direction', 'asc')) === 'desc'
+            ? 'desc'
+            : 'asc';
+        $itemsQuery = $payrollPeriod->items()
             ->with([
                 'karyawan:id,nip,nama,department_id,jabatan_id',
                 'karyawan.department:id,name',
                 'karyawan.jabatan:id,name',
             ])
+            ->when(
+                array_key_exists($sortField, $sortMap),
+                fn ($query) => $query->orderBy($sortMap[$sortField], $sortDirection),
+            )
             ->orderBy('id')
             ->paginate(20)
             ->withQueryString();
+        $items = $itemsQuery;
 
         $applications = PayrollAdjustmentApplication::query()
             ->where('payroll_period_id', $payrollPeriod->id)
@@ -105,60 +123,86 @@ class PayrollController extends Controller
             ->groupBy('karyawan_id');
 
         $items = $items
-            ->through(fn (PayrollItem $item): array => [
-                'id' => $item->id,
-                'employee' => [
-                    'name' => $item->employee_name ?: $item->karyawan->nama,
-                    'nip' => $item->employee_nip ?: $item->karyawan->nip,
-                    'department' => $item->department_name ?: $item->karyawan->department?->name,
-                    'position' => $item->position_name ?: $item->karyawan->jabatan?->name,
-                    'status' => $item->employment_status,
-                    'outsource' => $item->outsource_type,
-                ],
-                'work_days' => (float) $item->work_days,
-                'paid_leave_days' => (float) $item->paid_leave_days,
-                'unpaid_leave_days' => (float) $item->unpaid_leave_days,
-                'attendance_exempt' => $item->attendance_exempt,
-                'attendance_exempt_reason' => $item->attendance_exempt_reason,
-                'overtime_hours' => (float) $item->overtime_hours,
-                'night_shift_units' => (float) $item->night_shift_units,
-                'base_salary' => $item->base_salary,
-                'regular_work_salary' => $item->regular_work_salary,
-                'overtime_salary' => $item->overtime_salary,
-                'allowances' => $item->allowances,
-                'bonus' => $item->bonus,
-                'thr_salary' => $item->thr_salary,
-                'gross_salary' => $item->gross_salary,
-                'employee_jht' => $item->employee_jht,
-                'employee_jp' => $item->employee_jp,
-                'employee_health' => $item->employee_health,
-                'dependent_health' => $item->dependent_health,
-                'missing_punch_penalty' => $item->missing_punch_penalty,
-                'company_jht' => $item->company_jht,
-                'company_jp' => $item->company_jp,
-                'company_jkk' => $item->company_jkk,
-                'company_jkm' => $item->company_jkm,
-                'company_health' => $item->company_health,
-                'taxable_income' => $item->taxable_income,
-                'ter_category' => $item->ter_category,
-                'ter_rate' => (float) $item->ter_rate,
-                'pph21' => $item->pph21,
-                'tax_status' => $item->tax_status,
-                'bpjs_employee' => $item->bpjs_employee,
-                'other_deduction' => $item->other_deduction,
-                'total_deductions' => $item->total_deductions,
-                'net_salary' => $item->net_salary,
-                'employer_cost_total' => $item->employer_cost_total,
-                'total_company_cost' => $item->total_company_cost,
-                'adjustments' => $applications
-                    ->get($item->karyawan_id, collect())
-                    ->map(fn (PayrollAdjustmentApplication $application): array => [
-                        'name' => $application->name,
-                        'type' => $application->type,
-                        'amount' => $application->amount,
-                    ])
-                    ->values(),
-            ]);
+            ->through(function (PayrollItem $item) use ($applications): array {
+                $extraRow = [
+                    'employment_status' => $item->employment_status,
+                    'outsource_type' => $item->outsource_type,
+                    'bank_name' => $item->bank_name,
+                    'bank_account' => $item->bank_account,
+                    'company_name' => $item->company_name,
+                    'directorate_name' => $item->directorate_name,
+                    'position_name' => $item->position_name,
+                    'paid_leave_days' => (float) $item->paid_leave_days,
+                    'annual_leave_days' => (float) $item->annual_leave_days,
+                    'unpaid_leave_days' => (float) $item->unpaid_leave_days,
+                    'night_shift_units' => (float) $item->night_shift_units,
+                    'company_jht' => $item->company_jht,
+                    'company_jp' => $item->company_jp,
+                    'company_jkk' => $item->company_jkk,
+                    'company_jkm' => $item->company_jkm,
+                    'company_health' => $item->company_health,
+                    'taxable_income' => $item->taxable_income,
+                    'ter_rate' => (float) $item->ter_rate,
+                    'employer_cost_total' => $item->employer_cost_total,
+                    'total_company_cost' => $item->total_company_cost,
+                ];
+
+                return [
+                    'id' => $item->id,
+                    'employee' => [
+                        'name' => $item->employee_name ?: $item->karyawan->nama,
+                        'nip' => $item->employee_nip ?: $item->karyawan->nip,
+                        'department' => $item->department_name ?: $item->karyawan->department?->name,
+                        'position' => $item->position_name ?: $item->karyawan->jabatan?->name,
+                        'status' => $item->employment_status,
+                        'outsource' => $item->outsource_type,
+                    ],
+                    'work_days' => (float) $item->work_days,
+                    'paid_leave_days' => (float) $item->paid_leave_days,
+                    'unpaid_leave_days' => (float) $item->unpaid_leave_days,
+                    'attendance_exempt' => $item->attendance_exempt,
+                    'attendance_exempt_reason' => $item->attendance_exempt_reason,
+                    'overtime_hours' => (float) $item->overtime_hours,
+                    'night_shift_units' => (float) $item->night_shift_units,
+                    'base_salary' => $item->base_salary,
+                    'regular_work_salary' => $item->regular_work_salary,
+                    'overtime_salary' => $item->overtime_salary,
+                    'allowances' => $item->allowances,
+                    'bonus' => $item->bonus,
+                    'thr_salary' => $item->thr_salary,
+                    'gross_salary' => $item->gross_salary,
+                    'employee_jht' => $item->employee_jht,
+                    'employee_jp' => $item->employee_jp,
+                    'employee_health' => $item->employee_health,
+                    'dependent_health' => $item->dependent_health,
+                    'missing_punch_penalty' => $item->missing_punch_penalty,
+                    'company_jht' => $item->company_jht,
+                    'company_jp' => $item->company_jp,
+                    'company_jkk' => $item->company_jkk,
+                    'company_jkm' => $item->company_jkm,
+                    'company_health' => $item->company_health,
+                    'taxable_income' => $item->taxable_income,
+                    'ter_category' => $item->ter_category,
+                    'ter_rate' => (float) $item->ter_rate,
+                    'pph21' => $item->pph21,
+                    'tax_status' => $item->tax_status,
+                    'bpjs_employee' => $item->bpjs_employee,
+                    'other_deduction' => $item->other_deduction,
+                    'total_deductions' => $item->total_deductions,
+                    'net_salary' => $item->net_salary,
+                    'employer_cost_total' => $item->employer_cost_total,
+                    'total_company_cost' => $item->total_company_cost,
+                    'adjustments' => $applications
+                        ->get($item->karyawan_id, collect())
+                        ->map(fn (PayrollAdjustmentApplication $application): array => [
+                            'name' => $application->name,
+                            'type' => $application->type,
+                            'amount' => $application->amount,
+                        ])
+                        ->values(),
+                    'extra_values' => $this->tableColumns->extraValues($extraRow, 'payroll'),
+                ];
+            });
 
         return Inertia::render('Payroll/Show', [
             'period' => [
@@ -178,6 +222,11 @@ class PayrollController extends Controller
                 'notes' => $payrollPeriod->notes,
             ],
             'items' => $items,
+            'extraColumns' => $this->tableColumns->visibleColumns('payroll'),
+            'tableSort' => [
+                'field' => $sortField,
+                'direction' => $sortDirection,
+            ],
         ]);
     }
 

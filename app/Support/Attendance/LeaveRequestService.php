@@ -9,6 +9,7 @@ use App\Models\Karyawan;
 use App\Models\LeaveRequest;
 use App\Models\PayrollItem;
 use App\Models\User;
+use App\Support\Payroll\PayrollService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -21,6 +22,8 @@ class LeaveRequestService
     public function __construct(
         private readonly NationalHolidayResolver $holidayResolver,
         private readonly LeaveAttachmentStorage $attachments,
+        private readonly AnnualLeaveService $annualLeave,
+        private readonly PayrollService $payrollService,
     ) {}
 
     /**
@@ -40,7 +43,7 @@ class LeaveRequestService
         $storedPath = null;
 
         try {
-            return DB::transaction(function () use (
+            $leaveRequest = DB::transaction(function () use (
                 $data,
                 $attachment,
                 $actor,
@@ -61,6 +64,13 @@ class LeaveRequestService
                     'created_by' => $actor->id,
                     'updated_by' => $actor->id,
                 ]);
+                $plan = $this->annualLeave->prepareUsage(
+                    $employee,
+                    (bool) ($data['use_annual_leave'] ?? false),
+                    $workingDates,
+                    $actor,
+                );
+                $this->annualLeave->applyUsage($leaveRequest, $plan);
 
                 if ($attachment !== null) {
                     $stored = $this->attachments->store($attachment, $leaveRequest);
@@ -71,7 +81,7 @@ class LeaveRequestService
                     ]);
                 }
 
-                $this->syncAttendance($leaveRequest, $workingDates, $actor->id);
+                $this->syncAttendance($leaveRequest, $workingDates, $actor->id, $plan);
 
                 return $leaveRequest->refresh();
             });
@@ -80,6 +90,10 @@ class LeaveRequestService
 
             throw $exception;
         }
+
+        $this->payrollService->refreshDraftPeriods();
+
+        return $leaveRequest;
     }
 
     /**
@@ -135,10 +149,18 @@ class LeaveRequestService
                 }
 
                 $leaveRequest->update($attributes);
+                $this->annualLeave->releaseUsage($leaveRequest);
+                $plan = $this->annualLeave->prepareUsage(
+                    $employee,
+                    (bool) ($data['use_annual_leave'] ?? false),
+                    $workingDates,
+                    $actor,
+                );
+                $this->annualLeave->applyUsage($leaveRequest, $plan);
                 AttendanceRecord::query()
                     ->where('leave_request_id', $leaveRequest->id)
                     ->delete();
-                $this->syncAttendance($leaveRequest->refresh(), $workingDates, $actor->id);
+                $this->syncAttendance($leaveRequest->refresh(), $workingDates, $actor->id, $plan);
             });
         } catch (Throwable $exception) {
             $this->attachments->delete($storedPath);
@@ -150,6 +172,8 @@ class LeaveRequestService
             $this->attachments->delete($oldAttachment);
         }
 
+        $this->payrollService->refreshDraftPeriods();
+
         return $leaveRequest->refresh();
     }
 
@@ -159,6 +183,7 @@ class LeaveRequestService
         $path = $leaveRequest->attachment_path;
 
         DB::transaction(function () use ($leaveRequest): void {
+            $this->annualLeave->releaseUsage($leaveRequest);
             AttendanceRecord::query()
                 ->where('leave_request_id', $leaveRequest->id)
                 ->delete();
@@ -166,6 +191,41 @@ class LeaveRequestService
         });
 
         $this->attachments->delete($path);
+        $this->payrollService->refreshDraftPeriods();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function preview(array $data, User $actor): array
+    {
+        $employee = $this->eligibleEmployee((int) $data['karyawan_id']);
+        $workingDates = $this->workingDates(
+            CarbonImmutable::parse($data['starts_on'])->startOfDay(),
+            CarbonImmutable::parse($data['ends_on'])->startOfDay(),
+        );
+        $plan = $this->annualLeave->prepareUsage(
+            $employee,
+            (bool) ($data['use_annual_leave'] ?? false),
+            $workingDates,
+            $actor,
+        );
+
+        return [
+            'working_days' => (float) $workingDates->count(),
+            'paid_days' => $plan['annual_leave_days'],
+            'unpaid_days' => $plan['unpaid_absence_days'],
+            'payroll_status' => $plan['payroll_status'],
+            'use_annual_leave' => $plan['use_annual_leave'],
+            'balances' => collect($plan['usages'])
+                ->map(fn (array $usage): array => [
+                    'year' => $usage['balance']->year,
+                    'available_days' => $usage['balance']->availableDays(),
+                    'used_for_request' => $usage['days'],
+                ])
+                ->values()
+                ->all(),
+        ];
     }
 
     private function eligibleEmployee(int $employeeId): Karyawan
@@ -287,6 +347,7 @@ class LeaveRequestService
         LeaveRequest $leaveRequest,
         $workingDates,
         int $recordedBy,
+        ?array $annualLeavePlan = null,
     ): void {
         $now = now();
         $rows = $workingDates->map(fn (CarbonImmutable $date): array => [
@@ -294,6 +355,11 @@ class LeaveRequestService
             'attendance_date' => $date->toDateString(),
             'status' => $leaveRequest->type,
             'leave_request_id' => $leaveRequest->id,
+            'is_paid_absence' => in_array(
+                $date->toDateString(),
+                $annualLeavePlan['paid_dates'] ?? [],
+                true,
+            ),
             'worked_hours' => 0,
             'worked_days' => 0,
             'overtime_hours' => 0,

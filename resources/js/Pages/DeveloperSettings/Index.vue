@@ -8,6 +8,7 @@ import StatCard from "@/Components/Admin/StatCard.vue";
 import FormField from "@/Components/Admin/FormField.vue";
 import EmptyState from "@/Components/Admin/EmptyState.vue";
 import AttendanceBulkCorrectionPanel from "@/Components/Admin/DeveloperSettings/AttendanceBulkCorrectionPanel.vue";
+import AnnualLeavePolicyPanel from "@/Components/Admin/DeveloperSettings/AnnualLeavePolicyPanel.vue";
 import AttendanceCleanupPanel from "@/Components/Admin/DeveloperSettings/AttendanceCleanupPanel.vue";
 import CalendarOverridePanel from "@/Components/Admin/DeveloperSettings/CalendarOverridePanel.vue";
 import PayrollAdjustmentImportPanel from "@/Components/Admin/DeveloperSettings/PayrollAdjustmentImportPanel.vue";
@@ -40,6 +41,9 @@ const props = defineProps({
     counts: { type: Object, required: true },
     adminSalaryLimit: { type: Number, required: true },
     attendanceToleranceMinutes: { type: Number, required: true },
+    applicationSettings: { type: Object, required: true },
+    annualLeavePolicies: { type: Array, required: true },
+    leaveBalances: { type: Array, required: true },
 });
 
 const confirm = useConfirm();
@@ -58,6 +62,11 @@ const salaryLimitForm = useForm({
 const attendanceToleranceForm = useForm({
     attendance_tolerance_minutes: props.attendanceToleranceMinutes,
 });
+const applicationSettingsForm = useForm({
+    company_name: props.applicationSettings.company_name,
+    jp_salary_cap: props.applicationSettings.jp_salary_cap,
+    jkk_company_rate: props.applicationSettings.jkk_company_rate,
+});
 
 const resourceVisuals = {
     companies: { label: "Company", caption: "Entitas perusahaan", icon: "pi pi-building" },
@@ -71,6 +80,7 @@ const resourceVisuals = {
 const navigationItems = computed(() => [
     { value: "server-health", section: "server-health", label: "Server Health", caption: "SSE on-demand", icon: "pi pi-server" },
     { value: "payroll-adjustment-import", section: "payroll-adjustment-import", label: "Import Bonus & Potongan", caption: "bonuspotongans source", icon: "pi pi-database" },
+    { value: "annual-leave-policies", section: "annual-leave-policies", label: "Kebijakan Cuti", caption: "Jatah & carry over tahunan", icon: "pi pi-calendar" },
     { value: "import", section: "import", label: "Copy Karyawan", caption: "Mapping & migrasi", icon: "pi pi-cloud-download" },
     { value: "calendar-overrides", section: "calendar-overrides", label: "Pengecualian Kalender", caption: "Libur per company", icon: "pi pi-calendar-clock" },
     { value: "regular-work-schedules", section: "regular-work-schedules", label: "Jadwal Reguler", caption: "Jam kerja berlaku tetap", icon: "pi pi-calendar-clock" },
@@ -161,6 +171,13 @@ function saveSalaryLimit() {
 function saveAttendanceTolerance() {
     attendanceToleranceForm.put(
         route("admin.developer-settings.attendance-tolerance.update"),
+        { preserveScroll: true },
+    );
+}
+
+function saveApplicationSettings() {
+    applicationSettingsForm.put(
+        route("admin.developer-settings.application-settings.update"),
         { preserveScroll: true },
     );
 }
@@ -335,6 +352,50 @@ function copyMasterData() {
 
             <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
                 <template #title>
+                    <div class="px-1">
+                        <h2 class="text-base font-bold text-slate-950 dark:text-white">Parameter organisasi & payroll</h2>
+                        <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">
+                            Parameter ini dipakai langsung oleh aplikasi dan perhitungan payroll.
+                        </p>
+                    </div>
+                </template>
+                <template #content>
+                    <form class="grid gap-4 lg:grid-cols-3" @submit.prevent="saveApplicationSettings">
+                        <FormField label="Nama Organisasi" :error="applicationSettingsForm.errors.company_name" required>
+                            <InputText v-model="applicationSettingsForm.company_name" class="h-11 w-full" />
+                        </FormField>
+                        <FormField label="Batas Upah JP" :error="applicationSettingsForm.errors.jp_salary_cap" required>
+                            <InputNumber
+                                v-model="applicationSettingsForm.jp_salary_cap"
+                                mode="currency"
+                                currency="IDR"
+                                locale="id-ID"
+                                :min="0"
+                                class="w-full"
+                                input-class="w-full"
+                            />
+                        </FormField>
+                        <FormField label="Tarif JKK Perusahaan (%)" :error="applicationSettingsForm.errors.jkk_company_rate" required>
+                            <InputNumber
+                                v-model="applicationSettingsForm.jkk_company_rate"
+                                :min="0"
+                                :max="100"
+                                :min-fraction-digits="0"
+                                :max-fraction-digits="4"
+                                suffix="%"
+                                class="w-full"
+                                input-class="w-full"
+                            />
+                        </FormField>
+                        <div class="lg:col-span-3 flex justify-end">
+                            <Button type="submit" label="Simpan parameter" icon="pi pi-check" severity="danger" :loading="applicationSettingsForm.processing" />
+                        </div>
+                    </form>
+                </template>
+            </Card>
+
+            <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+                <template #title>
                     <div class="flex flex-col gap-4 px-1 lg:flex-row lg:items-center lg:justify-between">
                         <div>
                             <h2 class="text-base font-bold text-slate-950 dark:text-white">Ganti master data referensi</h2>
@@ -469,6 +530,13 @@ function copyMasterData() {
                     :active="section === 'payroll-adjustment-import'"
                     :source-database="sourceDatabase"
                     :result="payrollAdjustmentImportResult"
+                />
+            </section>
+
+            <section v-show="section === 'annual-leave-policies'" class="space-y-4">
+                <AnnualLeavePolicyPanel
+                    :policies="annualLeavePolicies"
+                    :balances="leaveBalances"
                 />
             </section>
 

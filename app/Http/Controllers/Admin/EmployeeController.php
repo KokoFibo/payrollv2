@@ -18,6 +18,7 @@ use App\Models\Karyawan;
 use App\Models\KaryawanEmploymentEvent;
 use App\Support\AdminSalaryVisibility;
 use App\Support\DashboardMetricsService;
+use App\Support\FrontendTableColumnSettings;
 use App\Support\KaryawanOptions;
 use App\Support\Payroll\EmployeeDocumentStorage;
 use App\Support\Payroll\KaryawanEmploymentService;
@@ -56,6 +57,7 @@ class EmployeeController extends Controller
     private const SORTABLE_FIELDS = [
         'nip',
         'nama',
+        'email',
         'status_karyawan',
         'company_id',
         'directorate_id',
@@ -63,6 +65,11 @@ class EmployeeController extends Controller
         'jabatan_id',
         'job_grade_id',
         'tanggal_bergabung',
+        'tanggal_resigned',
+        'gender',
+        'pendidikan',
+        'status_pernikahan',
+        'no_npwp',
         'gaji_pokok',
         'metode_penggajian',
         'gaji_bpjs',
@@ -80,6 +87,7 @@ class EmployeeController extends Controller
         private readonly SalaryAdjustmentHistoryService $salaryHistory,
         private readonly PayrollService $payrollService,
         private readonly KaryawanEmploymentService $employment,
+        private readonly FrontendTableColumnSettings $tableColumns,
     ) {}
 
     public function index(Request $request): Response
@@ -94,7 +102,7 @@ class EmployeeController extends Controller
             ->through(function (Karyawan $karyawan) use ($request): array {
                 $maskSalary = $this->salaryVisibility->shouldMaskSalary($karyawan, $request->user());
 
-                return [
+                $row = [
                     'id' => $karyawan->id,
                     'uuid' => $karyawan->uuid,
                     'nip' => $karyawan->nip,
@@ -123,7 +131,16 @@ class EmployeeController extends Controller
                     'iuran_air' => $karyawan->iuran_air,
                     'iuran_locker' => $karyawan->iuran_locker,
                     'is_incomplete' => $this->isIncomplete($karyawan),
+                    'tanggal_bergabung' => $karyawan->tanggal_bergabung?->toDateString(),
+                    'tanggal_resigned' => $karyawan->tanggal_resigned?->toDateString(),
+                    'gender' => $karyawan->gender,
+                    'pendidikan' => $karyawan->pendidikan,
+                    'status_pernikahan' => $karyawan->status_pernikahan,
+                    'no_npwp' => $karyawan->no_npwp,
                 ];
+                $row['extra_values'] = $this->tableColumns->extraValues($row, 'employees');
+
+                return $row;
             });
         $incompleteEmployees = $this->whereIncomplete($employeeQuery)
             ->orderBy('nip')
@@ -140,6 +157,7 @@ class EmployeeController extends Controller
             'bankAccountAudit' => $this->metrics->bankAccountAudit(),
             'canManageSalaryAdjustment' => $request->user()->can('manage-salary-adjustments'),
             'incompleteEmployees' => $incompleteEmployees,
+            'extraColumns' => $this->tableColumns->visibleColumns('employees'),
             'filters' => $filters,
             'filterOptions' => [
                 'companies' => $this->companyOptions(),

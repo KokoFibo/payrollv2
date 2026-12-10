@@ -55,6 +55,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'review_resolved_at',
     'review_resolved_by',
     'review_resolution_note',
+    'is_paid_absence',
 ])]
 class AttendanceRecord extends Model
 {
@@ -99,6 +100,7 @@ class AttendanceRecord extends Model
             'requires_review' => 'boolean',
             'is_holiday_pay' => 'boolean',
             'review_resolved_at' => 'datetime',
+            'is_paid_absence' => 'boolean',
         ];
     }
 
