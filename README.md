@@ -41,14 +41,14 @@ Test hanya diizinkan berjalan pada database `payroll_test`.
 
 ## Role
 
-| Role | ID | Akses utama |
-| --- | ---: | --- |
-| Supervisor | 3 | Dipertahankan untuk data lama, tidak memiliki akses aplikasi payroll |
-| Manager | 4 | Dipertahankan untuk data lama, tidak memiliki akses aplikasi payroll |
-| Admin | 5 | Karyawan dan data operasional |
-| Senior Admin | 6 | Payroll, laporan, dan penghapusan karyawan |
-| Super Admin | 7 | Pengelolaan user selain Developer |
-| Developer | 8 | Akses teknis dan seluruh role |
+| Role         |  ID | Akses utama                                                          |
+| ------------ | --: | -------------------------------------------------------------------- |
+| Supervisor   |   3 | Dipertahankan untuk data lama, tidak memiliki akses aplikasi payroll |
+| Manager      |   4 | Dipertahankan untuk data lama, tidak memiliki akses aplikasi payroll |
+| Admin        |   5 | Karyawan dan data operasional                                        |
+| Senior Admin |   6 | Payroll, laporan, dan penghapusan karyawan                           |
+| Super Admin  |   7 | Pengelolaan user selain Developer                                    |
+| Developer    |   8 | Akses teknis dan seluruh role                                        |
 
 Hanya Developer yang dapat membuat akun Developer, mengangkat role menjadi Developer, atau mengubah dan menghapus akun Developer.
 
@@ -85,3 +85,4 @@ Proyek masih berada pada tahap development dan menggunakan `migrate:fresh --seed
 - `app/Support/AiSearch`: query planner dan eksekusi pencarian berbasis AI.
 - `resources/js/Pages`: halaman Inertia Vue.
 - `tests/Feature` dan `tests/Unit`: pengujian Pest.
+  <!-- test -->
