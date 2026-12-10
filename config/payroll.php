@@ -49,44 +49,22 @@ return [
                 'value' => env('PAYROLL_COMPANY_NAME', 'Yifang Factory'),
                 'type' => 'string',
             ],
-            'locale' => [
-                'label' => 'Bahasa',
-                'value' => 'id',
-                'type' => 'string',
-            ],
-            'timezone' => [
-                'label' => 'Zona Waktu',
-                'value' => 'Asia/Jakarta',
-                'type' => 'string',
-            ],
         ],
         'payroll' => [
-            'cutoff_start_day' => [
-                'label' => 'Tanggal Awal Cutoff',
-                'value' => '25',
+            'jp_salary_cap' => [
+                'label' => 'Batas Upah JP',
+                'value' => '11086300',
                 'type' => 'integer',
             ],
-            'cutoff_end_day' => [
-                'label' => 'Tanggal Akhir Cutoff',
-                'value' => '24',
-                'type' => 'integer',
-            ],
-            'pay_date' => [
-                'label' => 'Tanggal Pembayaran',
-                'value' => '25',
-                'type' => 'integer',
+            'jkk_company_rate' => [
+                'label' => 'Tarif JKK Perusahaan (%)',
+                'value' => '0.89',
+                'type' => 'decimal',
             ],
             'global_mutation_lock' => [
                 'label' => 'Kunci Semua Perubahan',
                 'value' => '0',
                 'type' => 'boolean',
-            ],
-        ],
-        'attendance' => [
-            'work_start_time' => [
-                'label' => 'Jam Masuk',
-                'value' => '08:00',
-                'type' => 'string',
             ],
         ],
     ],

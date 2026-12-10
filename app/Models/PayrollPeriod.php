@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'name',
+    'period_month',
     'start_date',
     'end_date',
     'pay_date',
@@ -18,6 +19,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'total_gross',
     'total_deductions',
     'total_net',
+    'total_employer_cost',
+    'total_company_cost',
     'processed_by',
     'processed_at',
     'notes',
@@ -43,6 +46,8 @@ class PayrollPeriod extends Model
             'total_gross' => 'integer',
             'total_deductions' => 'integer',
             'total_net' => 'integer',
+            'total_employer_cost' => 'integer',
+            'total_company_cost' => 'integer',
         ];
     }
 

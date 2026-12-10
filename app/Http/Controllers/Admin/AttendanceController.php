@@ -11,6 +11,7 @@ use App\Models\Department;
 use App\Models\Directorate;
 use App\Models\Jabatan;
 use App\Models\Karyawan;
+use App\Models\PayrollAttendanceExemption;
 use App\Models\SpecialWorkSchedule;
 use App\Support\Attendance\AttendanceAnomalyScanner;
 use App\Support\Attendance\AttendanceManualHoursSettings;
@@ -34,6 +35,9 @@ use Throwable;
 
 class AttendanceController extends Controller
 {
+    /** @var array<string, list<int>> */
+    private array $exemptEmployeeIdsByDate = [];
+
     public function __construct(
         private AttendancePolicySettings $attendancePolicySettings,
     ) {}
@@ -330,6 +334,14 @@ class AttendanceController extends Controller
             ]);
         }
 
+        $exemptEmployeeIds = PayrollAttendanceExemption::query()
+            ->overlapping($startsOn->toDateString(), $endsOn->toDateString())
+            ->pluck('karyawan_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
         return response()->json($scanner->scan($startsOn, $endsOn, [
             'short_work_minutes' => (int) (
                 $validated['short_work_minutes']
@@ -343,6 +355,7 @@ class AttendanceController extends Controller
                 $validated['overtime_threshold_hours']
                 ?? config('attendance.anomaly_scan.overtime_threshold_hours', 4)
             ),
+            'excluded_employee_ids' => $exemptEmployeeIds,
         ]));
     }
 
@@ -727,8 +740,10 @@ class AttendanceController extends Controller
         string $direction,
         int $perPage,
     ): LengthAwarePaginator {
+        $exemptEmployeeIds = $this->exemptEmployeeIdsOn($attendanceDate);
         $employeeFilters = function (Builder $query) use (
             $attendanceDate,
+            $exemptEmployeeIds,
             $companyId,
             $directorateId,
             $departmentId,
@@ -741,6 +756,10 @@ class AttendanceController extends Controller
                     $query->whereNull('tanggal_bergabung')
                         ->orWhereDate('tanggal_bergabung', '<=', $attendanceDate);
                 })
+                ->when(
+                    $exemptEmployeeIds !== [],
+                    fn (Builder $query) => $query->whereNotIn('id', $exemptEmployeeIds),
+                )
                 ->when($companyId !== '', fn (Builder $query) => $query->where('company_id', $companyId))
                 ->when($directorateId !== '', fn (Builder $query) => $query->where('directorate_id', $directorateId))
                 ->when($departmentId !== '', fn (Builder $query) => $query->where('department_id', $departmentId))
@@ -753,8 +772,7 @@ class AttendanceController extends Controller
                 });
         };
 
-        $attendanceRows = AttendanceRecord::query()
-            ->where('attendance_date', $attendanceDate)
+        $attendanceRows = $this->dayQuery($attendanceDate)
             ->whereIn('status', ['leave', 'sick', 'permission', 'absent'])
             ->whereHas('karyawan', $employeeFilters)
             ->with([
@@ -886,8 +904,8 @@ class AttendanceController extends Controller
 
     private function notAttendingCount(string $attendanceDate): int
     {
-        $records = AttendanceRecord::query()
-            ->where('attendance_date', $attendanceDate)
+        $exemptEmployeeIds = $this->exemptEmployeeIdsOn($attendanceDate);
+        $records = $this->dayQuery($attendanceDate)
             ->whereIn('status', ['leave', 'sick', 'permission', 'absent'])
             ->count();
         $withoutRecords = Karyawan::query()
@@ -896,6 +914,10 @@ class AttendanceController extends Controller
                 $query->whereNull('tanggal_bergabung')
                     ->orWhereDate('tanggal_bergabung', '<=', $attendanceDate);
             })
+            ->when(
+                $exemptEmployeeIds !== [],
+                fn (Builder $query) => $query->whereNotIn('id', $exemptEmployeeIds),
+            )
             ->whereDoesntHave('attendanceRecords', function (Builder $query) use ($attendanceDate): void {
                 $query->where('attendance_date', $attendanceDate);
             })
@@ -978,7 +1000,32 @@ class AttendanceController extends Controller
 
     private function dayQuery(string $attendanceDate): Builder
     {
-        return AttendanceRecord::query()->where('attendance_date', $attendanceDate);
+        $exemptEmployeeIds = $this->exemptEmployeeIdsOn($attendanceDate);
+
+        return AttendanceRecord::query()
+            ->where('attendance_date', $attendanceDate)
+            ->when(
+                $exemptEmployeeIds !== [],
+                fn (Builder $query) => $query->whereNotIn('karyawan_id', $exemptEmployeeIds),
+            );
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function exemptEmployeeIdsOn(string $attendanceDate): array
+    {
+        if (! array_key_exists($attendanceDate, $this->exemptEmployeeIdsByDate)) {
+            $this->exemptEmployeeIdsByDate[$attendanceDate] = PayrollAttendanceExemption::query()
+                ->activeOn($attendanceDate)
+                ->pluck('karyawan_id')
+                ->map(fn (mixed $id): int => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
+        }
+
+        return $this->exemptEmployeeIdsByDate[$attendanceDate];
     }
 
     private function validAttendanceDate(string $date): string

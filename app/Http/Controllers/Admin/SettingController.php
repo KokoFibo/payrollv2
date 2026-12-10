@@ -13,12 +13,24 @@ use Inertia\Response;
 
 class SettingController extends Controller
 {
+    private const PAGE_KEYS = [
+        'company_name',
+        'jp_salary_cap',
+        'jkk_company_rate',
+    ];
+
     public function index(): Response
     {
         Gate::authorize('manage-payroll');
 
         return Inertia::render('Settings/Index', [
-            'settings' => collect(Setting::query()->orderBy('group')->orderBy('label')->get())
+            'settings' => collect(
+                Setting::query()
+                    ->whereIn('key', self::PAGE_KEYS)
+                    ->orderBy('group')
+                    ->orderBy('label')
+                    ->get()
+            )
                 ->groupBy('group')
                 ->map(fn ($items): array => $items
                     ->map(fn (Setting $setting): array => [
@@ -39,12 +51,8 @@ class SettingController extends Controller
 
         $validated = $request->validate([
             'general.company_name' => ['required', 'string', 'max:100'],
-            'general.locale' => ['required', 'in:id,en'],
-            'general.timezone' => ['required', 'timezone'],
-            'payroll.cutoff_start_day' => ['required', 'integer', 'between:1,31'],
-            'payroll.cutoff_end_day' => ['required', 'integer', 'between:1,31'],
-            'payroll.pay_date' => ['required', 'integer', 'between:1,31'],
-            'attendance.work_start_time' => ['required', 'date_format:H:i'],
+            'payroll.jp_salary_cap' => ['required', 'integer', 'between:0,999999999999'],
+            'payroll.jkk_company_rate' => ['required', 'numeric', 'between:0,100'],
         ]);
 
         foreach ($validated as $group => $values) {

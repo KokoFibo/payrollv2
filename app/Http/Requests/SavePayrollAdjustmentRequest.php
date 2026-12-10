@@ -67,7 +67,7 @@ class SavePayrollAdjustmentRequest extends FormRequest
                     continue;
                 }
 
-                if (($item['schedule_type'] ?? null) === 'one_time' && empty($item['end_date'])) {
+                if (in_array($item['schedule_type'] ?? null, ['one_time', 'annual'], true) && empty($item['end_date'])) {
                     $item['end_date'] = $item['start_date'] ?? null;
                 }
 
@@ -90,7 +90,7 @@ class SavePayrollAdjustmentRequest extends FormRequest
                 : true,
         ]);
 
-        if ($this->input('schedule_type') === 'one_time' && ! $this->filled('end_date')) {
+        if (in_array($this->input('schedule_type'), ['one_time', 'annual'], true) && ! $this->filled('end_date')) {
             $this->merge(['end_date' => $this->input('start_date')]);
         }
     }

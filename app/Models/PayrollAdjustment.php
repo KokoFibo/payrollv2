@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\PayrollEmployeeScope;
+use Carbon\CarbonImmutable;
 use Database\Factories\PayrollAdjustmentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -17,12 +18,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'name',
     'amount',
     'schedule_type',
+    'payout_period',
     'start_date',
     'end_date',
     'is_active',
     'notes',
     'created_by',
     'updated_by',
+    'source_type',
+    'source_id',
+    'source_field',
 ])]
 class PayrollAdjustment extends Model
 {
@@ -37,6 +42,7 @@ class PayrollAdjustment extends Model
     public const SCHEDULES = [
         'one_time' => 'Sekali',
         'recurring' => 'Recurring bulanan',
+        'annual' => 'Tahunan',
     ];
 
     protected function casts(): array
@@ -46,12 +52,20 @@ class PayrollAdjustment extends Model
             'start_date' => 'date',
             'end_date' => 'date',
             'is_active' => 'boolean',
+            'source_id' => 'integer',
         ];
     }
 
     protected static function booted(): void
     {
         static::addGlobalScope(new PayrollEmployeeScope);
+
+        static::saving(function (PayrollAdjustment $adjustment): void {
+            $adjustment->payout_period = $adjustment->schedule_type === 'annual'
+                ? ($adjustment->payout_period
+                    ?: CarbonImmutable::parse($adjustment->start_date)->format('Y-m'))
+                : null;
+        });
     }
 
     public function karyawan(): BelongsTo

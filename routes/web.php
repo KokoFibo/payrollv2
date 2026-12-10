@@ -18,6 +18,7 @@ use App\Http\Controllers\Admin\MasterDataController;
 use App\Http\Controllers\Admin\NationalHolidayController;
 use App\Http\Controllers\Admin\PayrollAdjustmentController;
 use App\Http\Controllers\Admin\PayrollAdjustmentImportController;
+use App\Http\Controllers\Admin\PayrollAttendanceExemptionController;
 use App\Http\Controllers\Admin\PayrollController;
 use App\Http\Controllers\Admin\PayrollVariableController;
 use App\Http\Controllers\Admin\PeriodicSalaryAdjustmentController;
@@ -171,6 +172,7 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
         Route::get('/', [PayrollController::class, 'index'])->name('index');
         Route::post('/', [PayrollController::class, 'store'])->name('store');
         Route::get('/{payrollPeriod}', [PayrollController::class, 'show'])->name('show');
+        Route::post('/{payrollPeriod}/regenerate', [PayrollController::class, 'regenerate'])->name('regenerate');
         Route::post('/{payrollPeriod}/process', [PayrollController::class, 'process'])->name('process');
         Route::post('/{payrollPeriod}/pay', [PayrollController::class, 'markPaid'])->name('pay');
         Route::delete('/{payrollPeriod}', [PayrollController::class, 'destroy'])->name('destroy');
@@ -257,6 +259,12 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
             ->name('developer-settings.admin-salary-limit.update');
         Route::put('/developer-settings/attendance-tolerance', [DeveloperSettingsController::class, 'updateAttendanceTolerance'])
             ->name('developer-settings.attendance-tolerance.update');
+        Route::post('/developer-settings/attendance-exemptions', [PayrollAttendanceExemptionController::class, 'store'])
+            ->name('developer-settings.attendance-exemptions.store');
+        Route::put('/developer-settings/attendance-exemptions/{payrollAttendanceExemption}', [PayrollAttendanceExemptionController::class, 'update'])
+            ->name('developer-settings.attendance-exemptions.update');
+        Route::delete('/developer-settings/attendance-exemptions/{payrollAttendanceExemption}', [PayrollAttendanceExemptionController::class, 'destroy'])
+            ->name('developer-settings.attendance-exemptions.destroy');
         Route::post('/developer-settings/master/{resource}', [MasterDataController::class, 'store'])
             ->name('developer-settings.master.store');
         Route::put('/developer-settings/master/{resource}/{record}', [MasterDataController::class, 'update'])

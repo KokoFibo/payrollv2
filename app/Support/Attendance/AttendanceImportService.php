@@ -102,8 +102,6 @@ class AttendanceImportService
                 $slotPunches['second_in']['punched_at'] ?? null,
                 $slotPunches['second_out']['punched_at'] ?? null,
                 $timeSummary['is_half_day'] || $timeSummary['is_two_punch_break_exit'],
-                $slotPunches['overtime_in']['punched_at'] ?? null,
-                $slotPunches['overtime_out']['punched_at'] ?? null,
             );
             $lateMinutes = $lateness['total_minutes'];
             $isLate = $lateness['is_late'];

@@ -98,6 +98,12 @@ function syncVariable(item) {
     if (!variablesFor(item).some((variable) => variable.value === item.payroll_variable_id)) {
         item.payroll_variable_id = firstVariableFor(item.type);
     }
+
+    const selectedVariable = props.variables.find((variable) => variable.value === item.payroll_variable_id);
+
+    if (selectedVariable?.name?.toLowerCase() === "thr") {
+        item.schedule_type = "annual";
+    }
 }
 
 function itemError(index, field) {
@@ -330,10 +336,11 @@ function periodLabel(adjustment) {
                 {{ $page.props.errors.variable }}
             </Message>
 
-            <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
                 <StatCard label="Variable Aktif" :value="stats.active.toLocaleString('id-ID')" description="Akan dihitung pada payroll" icon="pi pi-check-circle" tone="emerald" />
                 <StatCard label="One-time" :value="stats.oneTime.toLocaleString('id-ID')" description="Maksimal satu kali" icon="pi pi-bolt" tone="amber" />
                 <StatCard label="Recurring" :value="stats.recurring.toLocaleString('id-ID')" description="Maksimal sekali per bulan" icon="pi pi-replay" tone="sky" />
+                <StatCard label="Tahunan" :value="stats.annual.toLocaleString('id-ID')" description="THR dan bonus tahunan" icon="pi pi-calendar" tone="amber" />
                 <StatCard label="Payroll Draft" :value="stats.draftPeriods.toLocaleString('id-ID')" description="Otomatis disinkronkan" icon="pi pi-refresh" tone="brand" />
             </div>
 
@@ -517,6 +524,7 @@ function periodLabel(adjustment) {
                                     option-value="value"
                                     placeholder="Pilih nama bonus/potongan"
                                     class="w-full"
+                                    @change="syncVariable(item)"
                                 />
                             </FormField>
                         </div>
@@ -570,7 +578,7 @@ function periodLabel(adjustment) {
                 />
 
                 <Message severity="info" :closable="false">
-                    Penerapan dilakukan satu kali per bulan. Nominal penuh, tanpa prorata jumlah hari.
+                    Recurring diterapkan sekali per bulan. Sekali diterapkan satu kali. THR/tahunan diterapkan sekali per tahun pada bulan tanggal mulai.
                 </Message>
 
                 <div class="flex justify-end gap-2">

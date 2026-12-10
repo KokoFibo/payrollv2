@@ -31,6 +31,7 @@ class PayrollController extends Controller
             ->through(fn (PayrollPeriod $period): array => [
                 'id' => $period->id,
                 'name' => $period->name,
+                'period_month' => $period->period_month,
                 'start_date' => $period->start_date->toDateString(),
                 'end_date' => $period->end_date->toDateString(),
                 'pay_date' => $period->pay_date->toDateString(),
@@ -107,20 +108,48 @@ class PayrollController extends Controller
             ->through(fn (PayrollItem $item): array => [
                 'id' => $item->id,
                 'employee' => [
-                    'name' => $item->karyawan->nama,
-                    'nip' => $item->karyawan->nip,
-                    'department' => $item->karyawan->department?->name,
-                    'position' => $item->karyawan->jabatan?->name,
+                    'name' => $item->employee_name ?: $item->karyawan->nama,
+                    'nip' => $item->employee_nip ?: $item->karyawan->nip,
+                    'department' => $item->department_name ?: $item->karyawan->department?->name,
+                    'position' => $item->position_name ?: $item->karyawan->jabatan?->name,
+                    'status' => $item->employment_status,
+                    'outsource' => $item->outsource_type,
                 ],
+                'work_days' => (float) $item->work_days,
+                'paid_leave_days' => (float) $item->paid_leave_days,
+                'unpaid_leave_days' => (float) $item->unpaid_leave_days,
+                'attendance_exempt' => $item->attendance_exempt,
+                'attendance_exempt_reason' => $item->attendance_exempt_reason,
+                'overtime_hours' => (float) $item->overtime_hours,
+                'night_shift_units' => (float) $item->night_shift_units,
                 'base_salary' => $item->base_salary,
+                'regular_work_salary' => $item->regular_work_salary,
                 'overtime_salary' => $item->overtime_salary,
                 'allowances' => $item->allowances,
                 'bonus' => $item->bonus,
                 'thr_salary' => $item->thr_salary,
                 'gross_salary' => $item->gross_salary,
+                'employee_jht' => $item->employee_jht,
+                'employee_jp' => $item->employee_jp,
+                'employee_health' => $item->employee_health,
+                'dependent_health' => $item->dependent_health,
+                'missing_punch_penalty' => $item->missing_punch_penalty,
+                'company_jht' => $item->company_jht,
+                'company_jp' => $item->company_jp,
+                'company_jkk' => $item->company_jkk,
+                'company_jkm' => $item->company_jkm,
+                'company_health' => $item->company_health,
+                'taxable_income' => $item->taxable_income,
+                'ter_category' => $item->ter_category,
+                'ter_rate' => (float) $item->ter_rate,
+                'pph21' => $item->pph21,
+                'tax_status' => $item->tax_status,
+                'bpjs_employee' => $item->bpjs_employee,
                 'other_deduction' => $item->other_deduction,
                 'total_deductions' => $item->total_deductions,
                 'net_salary' => $item->net_salary,
+                'employer_cost_total' => $item->employer_cost_total,
+                'total_company_cost' => $item->total_company_cost,
                 'adjustments' => $applications
                     ->get($item->karyawan_id, collect())
                     ->map(fn (PayrollAdjustmentApplication $application): array => [
@@ -140,12 +169,34 @@ class PayrollController extends Controller
                 'pay_date' => $payrollPeriod->pay_date->toDateString(),
                 'status' => $payrollPeriod->status,
                 'status_label' => PayrollPeriod::STATUSES[$payrollPeriod->status] ?? $payrollPeriod->status,
+                'period_month' => $payrollPeriod->period_month,
                 'total_gross' => $payrollPeriod->total_gross,
                 'total_deductions' => $payrollPeriod->total_deductions,
                 'total_net' => $payrollPeriod->total_net,
+                'total_employer_cost' => $payrollPeriod->total_employer_cost,
+                'total_company_cost' => $payrollPeriod->total_company_cost,
                 'notes' => $payrollPeriod->notes,
             ],
             'items' => $items,
+        ]);
+    }
+
+    public function regenerate(
+        PayrollPeriod $payrollPeriod,
+        PayrollService $payrollService,
+    ): RedirectResponse {
+        Gate::authorize('manage-payroll');
+
+        try {
+            $payrollService->regenerateDraftPeriod($payrollPeriod);
+        } catch (ValidationException $exception) {
+            return back()->withErrors($exception->errors());
+        }
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'title' => 'Payroll dihitung ulang',
+            'message' => 'Bonus, potongan, THR, attendance, BPJS, dan pajak sudah disinkronkan.',
         ]);
     }
 

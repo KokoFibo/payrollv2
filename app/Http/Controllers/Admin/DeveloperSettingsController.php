@@ -11,6 +11,7 @@ use App\Models\Department;
 use App\Models\Directorate;
 use App\Models\Jabatan;
 use App\Models\Karyawan;
+use App\Models\PayrollAttendanceExemption;
 use App\Models\RegularWorkSchedule;
 use App\Models\SpecialWorkSchedule;
 use App\Support\AdminSalaryVisibility;
@@ -51,6 +52,7 @@ class DeveloperSettingsController extends Controller
             'regular-work-schedules',
             'work-schedules',
             'attendance-bulk',
+            'attendance-exemptions',
             'payroll-adjustment-import',
         ], true)) {
             $initialSection = 'master';
@@ -281,6 +283,26 @@ class DeveloperSettingsController extends Controller
                     : null,
                 'notes' => $override->notes,
             ]);
+        $attendanceExemptions = PayrollAttendanceExemption::query()
+            ->with('karyawan:id,nip,nama,metode_penggajian,status_karyawan')
+            ->orderByDesc('is_active')
+            ->orderByDesc('starts_on')
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn (PayrollAttendanceExemption $exemption): array => [
+                'id' => $exemption->id,
+                'employee' => [
+                    'id' => $exemption->karyawan->id,
+                    'nip' => $exemption->karyawan->nip,
+                    'name' => $exemption->karyawan->nama,
+                ],
+                'starts_on' => $exemption->starts_on->toDateString(),
+                'ends_on' => $exemption->ends_on?->toDateString(),
+                'is_active' => $exemption->is_active,
+                'reason' => $exemption->reason,
+                'notes' => $exemption->notes,
+            ])
+            ->all();
 
         return Inertia::render('DeveloperSettings/Index', [
             'resource' => $resource,
@@ -302,6 +324,7 @@ class DeveloperSettingsController extends Controller
             'attendanceCleanupResult' => session('attendance_cleanup_result'),
             'payrollAdjustmentImportResult' => session('payroll_adjustment_import_result'),
             'calendarOverrides' => $calendarOverrides,
+            'attendanceExemptions' => $attendanceExemptions,
             'specialWorkSchedules' => $specialWorkSchedules,
             'regularWorkSchedules' => $regularWorkSchedules,
             'scheduleGuide' => [

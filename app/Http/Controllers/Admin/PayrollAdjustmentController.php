@@ -89,6 +89,10 @@ class PayrollAdjustmentController extends Controller
                     ->where('is_active', true)
                     ->where('schedule_type', 'recurring')
                     ->count(),
+                'annual' => PayrollAdjustment::query()
+                    ->where('is_active', true)
+                    ->where('schedule_type', 'annual')
+                    ->count(),
                 'draftPeriods' => $draftPeriodCount,
             ],
             'options' => [

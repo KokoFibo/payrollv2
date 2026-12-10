@@ -1,5 +1,7 @@
 <?php
 
+use App\Support\Attendance\AttendancePolicySettings;
+
 $generalDayBreakRules = [
     ['out' => '11:00', 'in' => '12:00'],
     ['out' => '11:30', 'in' => '12:30'],
@@ -34,7 +36,7 @@ $qcFridayBreakRules = [
 ];
 
 return [
-    'tolerance_minutes' => 3,
+    'tolerance_minutes' => AttendancePolicySettings::DEFAULT_TOLERANCE_MINUTES,
     'duplicate_punch_window_minutes' => 10,
     'break_window_grace_minutes' => 45,
     'checkout_review_window_minutes' => 120,

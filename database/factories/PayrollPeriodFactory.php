@@ -17,6 +17,7 @@ class PayrollPeriodFactory extends Factory
 
         return [
             'name' => fake()->unique()->bothify('Payroll-####-####'),
+            'period_month' => $startDate->format('Y-m'),
             'start_date' => $startDate->format('Y-m-d'),
             'end_date' => $endDate->format('Y-m-d'),
             'pay_date' => (clone $endDate)->modify('+1 day')->format('Y-m-d'),

@@ -13,7 +13,7 @@ class AdminVisibilitySettingSeeder extends Seeder
             ['id' => 1],
             [
                 'admin_salary_limit' => 4_500_000,
-                'attendance_tolerance_minutes' => 3,
+                'attendance_tolerance_minutes' => (int) config('attendance.tolerance_minutes'),
                 'attendance_manual_hours_enabled' => false,
             ],
         );

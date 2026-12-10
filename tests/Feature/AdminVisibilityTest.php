@@ -5,6 +5,8 @@ use App\Enums\PayrollMethod;
 use App\Models\AdminVisibilitySetting;
 use App\Models\Karyawan;
 use App\Models\User;
+use App\Support\Attendance\AttendancePolicySettings;
+use Illuminate\Support\Facades\Cache;
 use Inertia\Testing\AssertableInertia as Assert;
 
 test('admin sees payroll details but primary and fixed salary above the limit are blank', function () {
@@ -201,6 +203,19 @@ test('developer settings exposes the attendance tolerance', function () {
         ->assertInertia(fn (Assert $page) => $page
             ->component('DeveloperSettings/Index')
             ->where('attendanceToleranceMinutes', 4));
+});
+
+test('attendance tolerance falls back to the configured default', function () {
+    config()->set('attendance.tolerance_minutes', 7);
+    Cache::forget(AttendancePolicySettings::CACHE_KEY);
+
+    expect(app(AttendancePolicySettings::class)->toleranceMinutes())
+        ->toBe(7);
+});
+
+test('attendance tolerance config uses the centralized default', function () {
+    expect(config('attendance.tolerance_minutes'))
+        ->toBe(AttendancePolicySettings::DEFAULT_TOLERANCE_MINUTES);
 });
 
 test('admin roles can export employees', function (int $role, int $status) {

@@ -92,8 +92,6 @@ class AttendanceRecordEditor
             $slots['second_in']['punched_at'] ?? null,
             $slots['second_out']['punched_at'] ?? null,
             $timeSummary['is_half_day'] || $timeSummary['is_two_punch_break_exit'],
-            $slots['overtime_in']['punched_at'] ?? null,
-            $slots['overtime_out']['punched_at'] ?? null,
         );
         $lateMinutes = $lateness['total_minutes'];
         $isLate = $lateness['is_late'];

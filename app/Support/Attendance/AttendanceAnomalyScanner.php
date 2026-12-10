@@ -17,7 +17,7 @@ class AttendanceAnomalyScanner
     ) {}
 
     /**
-     * @param  array{short_work_minutes: int, long_work_minutes: int, overtime_threshold_hours: float}  $options
+     * @param  array{short_work_minutes: int, long_work_minutes: int, overtime_threshold_hours: float, excluded_employee_ids?: list<int>}  $options
      * @return array{
      *     period: array{start_date: string, end_date: string, days: int},
      *     summary: array{records: int, skipped_review: int, affected_records: int, affected_employees: int, critical: int, warning: int, info: int},
@@ -34,6 +34,10 @@ class AttendanceAnomalyScanner
                 $startsOn->toDateString(),
                 $endsOn->toDateString(),
             ])
+            ->when(
+                ($options['excluded_employee_ids'] ?? []) !== [],
+                fn ($query) => $query->whereNotIn('karyawan_id', $options['excluded_employee_ids']),
+            )
             ->with([
                 'karyawan:id,nip,nama,company_id,directorate_id,department_id,jabatan_id',
                 'karyawan.company:id,name',

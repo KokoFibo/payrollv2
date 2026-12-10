@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'type',
     'name',
     'amount',
+    'application_key',
     'applied_at',
 ])]
 class PayrollAdjustmentApplication extends Model

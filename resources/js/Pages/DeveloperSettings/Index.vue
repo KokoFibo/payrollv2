@@ -11,6 +11,7 @@ import AttendanceBulkCorrectionPanel from "@/Components/Admin/DeveloperSettings/
 import AttendanceCleanupPanel from "@/Components/Admin/DeveloperSettings/AttendanceCleanupPanel.vue";
 import CalendarOverridePanel from "@/Components/Admin/DeveloperSettings/CalendarOverridePanel.vue";
 import PayrollAdjustmentImportPanel from "@/Components/Admin/DeveloperSettings/PayrollAdjustmentImportPanel.vue";
+import PayrollAttendanceExemptionPanel from "@/Components/Admin/DeveloperSettings/PayrollAttendanceExemptionPanel.vue";
 import RegularWorkSchedulePanel from "@/Components/Admin/DeveloperSettings/RegularWorkSchedulePanel.vue";
 import ServerHealthMonitor from "@/Components/Admin/DeveloperSettings/ServerHealthMonitor.vue";
 import SpecialWorkSchedulePanel from "@/Components/Admin/DeveloperSettings/SpecialWorkSchedulePanel.vue";
@@ -28,6 +29,7 @@ const props = defineProps({
     attendanceCleanupMonths: { type: Array, required: true },
     attendanceCleanupResult: { type: Object, default: null },
     payrollAdjustmentImportResult: { type: Object, default: null },
+    attendanceExemptions: { type: Array, required: true },
     calendarOverrides: { type: Array, required: true },
     specialWorkSchedules: { type: Array, required: true },
     regularWorkSchedules: { type: Array, required: true },
@@ -74,6 +76,7 @@ const navigationItems = computed(() => [
     { value: "regular-work-schedules", section: "regular-work-schedules", label: "Jadwal Reguler", caption: "Jam kerja berlaku tetap", icon: "pi pi-calendar-clock" },
     { value: "work-schedules", section: "work-schedules", label: "Jadwal Ramadan", caption: "Periode khusus", icon: "pi pi-clock" },
     { value: "attendance-bulk", section: "attendance-bulk", label: "Koreksi Presensi", caption: "Bulk punch & kalkulasi", icon: "pi pi-pencil" },
+    { value: "attendance-exemptions", section: "attendance-exemptions", label: "Karyawan Tanpa Presensi", caption: "Payroll penuh tanpa punch", icon: "pi pi-user-minus" },
     { value: "attendance-cleanup", section: "attendance-cleanup", label: "Bersihkan Presensi", caption: "Hapus rekap per bulan", icon: "pi pi-trash" },
     ...props.resources.map((item) => ({
         value: item.value,
@@ -494,6 +497,10 @@ function copyMasterData() {
 
             <section v-show="section === 'attendance-bulk'" class="space-y-4">
                 <AttendanceBulkCorrectionPanel :options="attendanceBulkOptions" />
+            </section>
+
+            <section v-show="section === 'attendance-exemptions'" class="space-y-4">
+                <PayrollAttendanceExemptionPanel :exemptions="attendanceExemptions" />
             </section>
 
             <section v-show="section === 'attendance-cleanup'" class="space-y-4">

@@ -14,16 +14,10 @@ test('admin can update application settings', function () {
         ->put('/admin/settings', [
             'general' => [
                 'company_name' => 'PT Modern Payroll',
-                'locale' => 'id',
-                'timezone' => 'Asia/Jakarta',
             ],
             'payroll' => [
-                'cutoff_start_day' => 25,
-                'cutoff_end_day' => 24,
-                'pay_date' => 25,
-            ],
-            'attendance' => [
-                'work_start_time' => '08:00',
+                'jp_salary_cap' => 11_086_300,
+                'jkk_company_rate' => 0.89,
             ],
         ])
         ->assertRedirect();
@@ -31,7 +25,29 @@ test('admin can update application settings', function () {
     $this->assertDatabaseHas('settings', [
         'key' => 'company_name',
         'value' => 'PT Modern Payroll',
+    ])->assertDatabaseHas('settings', [
+        'key' => 'jp_salary_cap',
+        'value' => '11086300',
+    ])->assertDatabaseHas('settings', [
+        'key' => 'jkk_company_rate',
+        'value' => '0.89',
     ]);
+});
+
+test('settings page only exposes settings used by the system', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $this->seed(SettingsSeeder::class);
+
+    $this->actingAs($admin)
+        ->get('/admin/settings')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('settings.general', 1)
+            ->where('settings.general.0.key', 'company_name')
+            ->has('settings.payroll', 2)
+            ->where('settings.payroll.0.key', 'jp_salary_cap')
+            ->where('settings.payroll.1.key', 'jkk_company_rate')
+            ->missing('settings.attendance'));
 });
 
 test('reports render analytics for admins', function () {

@@ -31,8 +31,6 @@ class AttendanceLatenessCalculator
         ?CarbonImmutable $secondIn,
         ?CarbonImmutable $secondOut,
         bool $ignoreLateness = false,
-        ?CarbonImmutable $overtimeIn = null,
-        ?CarbonImmutable $overtimeOut = null,
     ): array {
         if ($ignoreLateness) {
             return [
@@ -54,27 +52,6 @@ class AttendanceLatenessCalculator
             $checkoutLatenessBoundary = $schedule->shift === 'night'
                 ? $schedule->expectedCheckOut->startOfDay()->setTime(4, 0)
                 : $schedule->expectedCheckIn->startOfDay()->setTime(16, 0);
-        }
-
-        if ($schedule->profile === 'qc_aging' && ! $schedule->expectedCheckIn->isSaturday()) {
-            $hasOvertimePair = $overtimeIn !== null && $overtimeOut !== null;
-
-            if (
-                $secondOut === null
-                || ($hasOvertimePair && ! $secondOut->lessThan($checkoutLatenessBoundary))
-            ) {
-                return [
-                    'tolerance_minutes' => $this->policySettings->toleranceMinutes(),
-                    'first_in_minutes' => 0,
-                    'first_out_early_minutes' => 0,
-                    'second_in_minutes' => 0,
-                    'second_out_early_minutes' => 0,
-                    'total_minutes' => 0,
-                    'penalty_hours' => 0,
-                    'is_late' => false,
-                    'notes' => [],
-                ];
-            }
         }
 
         $toleranceMinutes = $this->policySettings->toleranceMinutes();
