@@ -7,6 +7,7 @@ import PageHeader from "@/Components/Admin/PageHeader.vue";
 import FormField from "@/Components/Admin/FormField.vue";
 import SearchFilterToolbar from "@/Components/Admin/SearchFilterToolbar.vue";
 import EmployeeBankAccountAuditDialog from "@/Components/Admin/EmployeeBankAccountAuditDialog.vue";
+import FrontendTableCell from "@/Components/Admin/FrontendTableCell.vue";
 
 const props = defineProps({
     karyawans: { type: Object, required: true },
@@ -15,6 +16,7 @@ const props = defineProps({
     incompleteEmployees: { type: Array, default: () => [] },
     filters: { type: Object, required: true },
     filterOptions: { type: Object, required: true },
+    extraColumns: { type: Array, default: () => [] },
 });
 
 const confirm = useConfirm();
@@ -38,6 +40,9 @@ const specialExportDialog = ref(false);
 const incompleteDialog = ref(false);
 const bankAccountDialogVisible = ref(false);
 const incompleteCount = computed(() => props.incompleteEmployees.length);
+const visibleTableColumns = computed(() => props.extraColumns.filter(
+    (column) => !column.sticky && !["employee-actions", "attendance-actions", "payroll-detail"].includes(column.type),
+));
 const aiPrompt = ref("");
 const aiResult = ref(null);
 const aiToken = ref("");
@@ -339,6 +344,28 @@ function formatDate(value) {
     const [year, month, day] = value.split("-");
 
     return `${day}/${month}/${year}`;
+}
+
+function extraColumnLabel(data, column) {
+    const value = data.extra_values?.[column.key];
+
+    if (value === null || value === undefined || value === "") {
+        return "-";
+    }
+
+    if (column.type === "date") {
+        return formatDate(String(value));
+    }
+
+    if (column.type === "currency") {
+        return currency.format(Number(value));
+    }
+
+    if (column.type === "number") {
+        return Number(value).toLocaleString("id-ID");
+    }
+
+    return String(value);
 }
 </script>
 
@@ -652,66 +679,17 @@ function formatDate(value) {
                                 </div>
                             </template>
                         </Column>
-                        <Column field="job_grade_id" header="Job Grade" sortable style="min-width: 140px">
+                        <Column
+                            v-for="column in visibleTableColumns"
+                            :key="column.key"
+                            :field="column.sort"
+                            :header="column.label"
+                            :sortable="Boolean(column.sort)"
+                            :style="{ minWidth: `${column.width}px` }"
+                        >
                             <template #body="{ data }">
-                                <div v-if="data.job_grade">
-                                    <p class="font-semibold text-slate-800 dark:text-slate-100">{{ data.job_grade.grade }}</p>
-                                    <p class="text-xs text-slate-400">{{ data.job_grade.name }}</p>
-                                </div>
-                                <span v-else>-</span>
+                                <FrontendTableCell page="employees" :column="column" :data="data" />
                             </template>
-                        </Column>
-                        <Column field="company_id" header="Company" sortable style="min-width: 130px">
-                            <template #body="{ data }">{{ data.company || "-" }}</template>
-                        </Column>
-                        <Column field="directorate_id" header="Directorate" sortable style="min-width: 170px">
-                            <template #body="{ data }">{{ data.directorate || "-" }}</template>
-                        </Column>
-                        <Column field="department_id" header="Department" sortable style="min-width: 150px">
-                            <template #body="{ data }">{{ data.department || "-" }}</template>
-                        </Column>
-                        <Column field="jabatan_id" header="Jabatan" sortable style="min-width: 150px">
-                            <template #body="{ data }">{{ data.jabatan || "-" }}</template>
-                        </Column>
-                        <Column header="Etnis" style="min-width: 100px">
-                            <template #body="{ data }">{{ data.etnis || "-" }}</template>
-                        </Column>
-                        <Column field="status_karyawan" header="Status" sortable style="min-width: 115px">
-                            <template #body="{ data }">
-                                <Tag :severity="employeeStatusSeverity(data.status)" class="whitespace-nowrap">
-                                    {{ data.status_label || "-" }}
-                                </Tag>
-                            </template>
-                        </Column>
-                        <Column header="Lama Bekerja" style="min-width: 120px">
-                            <template #body="{ data }">{{ data.lama_bekerja }}</template>
-                        </Column>
-                        <Column field="metode_penggajian" header="Metode Penggajian" sortable style="min-width: 150px">
-                            <template #body="{ data }">{{ data.metode_penggajian_label || "-" }}</template>
-                        </Column>
-                        <Column field="gaji_pokok" header="Gaji Pokok" sortable style="min-width: 145px">
-                            <template #body="{ data }">
-                                <span v-if="data.salary_restricted" class="inline-flex items-center gap-1.5 font-semibold text-amber-600 dark:text-amber-300" title="Gaji pokok disembunyikan untuk role Admin">
-                                    <i class="pi pi-lock text-xs" aria-hidden="true" />
-                                    ••••••
-                                </span>
-                                <span v-else>{{ data.gaji_pokok == null ? "-" : currency.format(data.gaji_pokok) }}</span>
-                            </template>
-                        </Column>
-                        <Column field="gaji_bpjs" header="Gaji BPJS" sortable style="min-width: 130px">
-                            <template #body="{ data }">{{ data.gaji_bpjs == null ? "-" : currency.format(data.gaji_bpjs) }}</template>
-                        </Column>
-                        <Column field="gaji_overtime" header="Overtime" sortable style="min-width: 130px">
-                            <template #body="{ data }">{{ data.gaji_overtime == null ? "-" : currency.format(data.gaji_overtime) }}</template>
-                        </Column>
-                        <Column field="tanggal_update" header="Last Adjust" sortable style="min-width: 125px">
-                            <template #body="{ data }">{{ formatDate(data.tanggal_update) }}</template>
-                        </Column>
-                        <Column field="iuran_air" header="Iuran Air" sortable style="min-width: 125px">
-                            <template #body="{ data }">{{ data.iuran_air == null ? "-" : currency.format(data.iuran_air) }}</template>
-                        </Column>
-                        <Column field="iuran_locker" header="Iuran Locker" sortable style="min-width: 135px">
-                            <template #body="{ data }">{{ data.iuran_locker == null ? "-" : currency.format(data.iuran_locker) }}</template>
                         </Column>
                         <Column header="Aksi" frozen align-frozen="right" style="min-width: 110px">
                             <template #body="{ data }">

@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\Cache;
 
 class AttendancePolicySettings
 {
+    public const DEFAULT_TOLERANCE_MINUTES = 3;
+
     public const CACHE_KEY = 'attendance_tolerance_minutes';
 
     public function toleranceMinutes(): int
@@ -16,7 +18,7 @@ class AttendancePolicySettings
             now()->addMinutes(10),
             fn (): int => (int) (
                 AdminVisibilitySetting::current()->attendance_tolerance_minutes
-                ?? config('attendance.tolerance_minutes', 3)
+                ?? config('attendance.tolerance_minutes')
             ),
         );
     }

@@ -70,7 +70,7 @@ test('payroll adjustment page renders for payroll managers', function () {
             ->component('PayrollAdjustments/Index')
             ->has('adjustments')
             ->has('options.types', 2)
-            ->has('options.schedules', 2)
+            ->has('options.schedules', 3)
             ->has('variables', 12));
 });
 
@@ -119,6 +119,101 @@ test('one time adjustment is applied only once', function () {
     expect($november->items()->firstOrFail()->other_deduction)->toBe(50_000)
         ->and($december->items()->firstOrFail()->other_deduction)->toBe(0)
         ->and(PayrollAdjustmentApplication::query()->count())->toBe(1);
+});
+
+test('regenerating a draft replaces bonus and deduction snapshots without duplication', function () {
+    $admin = User::factory()->create(['role' => 6]);
+    $employee = Karyawan::factory()->create([
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'gaji_pokok' => 5_000_000,
+        'gaji_tetap' => 0,
+        'gaji_overtime' => 0,
+    ]);
+    $period = createPayrollPeriod($admin, 'November 2026 regenerate', '2026-11-01', '2026-11-30');
+    createAdjustment($admin, $employee, [
+        'type' => 'bonus',
+        'name' => 'Bonus Kinerja',
+        'schedule_type' => 'one_time',
+        'start_date' => '2026-11-10',
+        'end_date' => '2026-11-10',
+        'amount' => 100_000,
+    ]);
+    createAdjustment($admin, $employee, [
+        'type' => 'deduction',
+        'name' => 'Seragam',
+        'schedule_type' => 'recurring',
+        'start_date' => '2026-11-01',
+        'end_date' => '2026-11-30',
+        'amount' => 50_000,
+    ]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.payroll.regenerate', $period))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $firstId = $period->items()->firstOrFail()->id;
+    $applicationCount = PayrollAdjustmentApplication::query()->count();
+
+    $this->actingAs($admin)
+        ->post(route('admin.payroll.regenerate', $period))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect($period->items()->firstOrFail()->bonus)->toBe(100_000)
+        ->and($period->items()->firstOrFail()->other_deduction)->toBe(50_000)
+        ->and($period->items()->count())->toBe(1)
+        ->and(PayrollAdjustmentApplication::query()->count())->toBe($applicationCount)
+        ->and(PayrollItem::query()->whereKey($firstId)->exists())->toBeFalse();
+
+    $netSalary = $period->items()->firstOrFail()->net_salary;
+
+    $this->actingAs($admin)
+        ->post(route('admin.payroll.process', $period))
+        ->assertRedirect();
+
+    $this->actingAs($admin)
+        ->post(route('admin.payroll.regenerate', $period))
+        ->assertRedirect()
+        ->assertSessionHasErrors('status');
+
+    expect($period->items()->firstOrFail()->net_salary)->toBe($netSalary);
+});
+
+test('annual THR is applied once per year and only in its payout period', function () {
+    $admin = User::factory()->create(['role' => 6]);
+    $employee = Karyawan::factory()->create([
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'gaji_pokok' => 5_000_000,
+        'gaji_tetap' => 0,
+    ]);
+    $november = createPayrollPeriod($admin, 'THR November 2026', '2026-11-01', '2026-11-30');
+    createAdjustment($admin, $employee, [
+        'type' => 'bonus',
+        'name' => 'THR',
+        'schedule_type' => 'annual',
+        'start_date' => '2026-11-15',
+        'end_date' => '2026-11-15',
+        'amount' => 2_000_000,
+    ]);
+    $december = createPayrollPeriod($admin, 'THR December 2026', '2026-12-01', '2026-12-31');
+
+    $this->actingAs($admin)
+        ->post(route('admin.payroll.regenerate', $november))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+    $this->actingAs($admin)
+        ->post(route('admin.payroll.regenerate', $november))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $application = PayrollAdjustmentApplication::query()->firstOrFail();
+
+    expect($november->items()->firstOrFail()->thr_salary)->toBe(2_000_000)
+        ->and($december->items()->firstOrFail()->thr_salary)->toBe(0)
+        ->and(PayrollAdjustmentApplication::query()->count())->toBe(1)
+        ->and($application->application_key)->toBe('ANNUAL-2026')
+        ->and($application->period_month)->toBe('2026-11');
 });
 
 test('multiple adjustments are summed without monthly employee bonus', function () {

@@ -679,6 +679,148 @@ test('qc aging counts lateness and actual work before second out sixteen', funct
         ->early_leave_minutes->toBe(0);
 });
 
+test('qc aging first in lateness is marked for every day and shift', function (
+    string $date,
+    string $shift,
+    string $firstOut,
+    string $secondIn,
+    string $secondOut,
+    string $overtimeIn,
+    string $overtimeOut,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Quality']);
+    $jabatan = Jabatan::factory()->create(['name' => 'QC Aging']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+    $firstIn = $shift === 'night' ? '20:10' : '08:10';
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => $date,
+            'status' => 'present',
+            'first_in' => $firstIn,
+            'first_out' => $firstOut,
+            'second_in' => $secondIn,
+            'second_out' => $secondOut,
+            'overtime_in' => $overtimeIn,
+            'overtime_out' => $overtimeOut,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->schedule_profile->toBe('qc_aging')
+        ->shift->toBe($shift)
+        ->status->toBe('late')
+        ->late_minutes->toBe(10)
+        ->late_penalty_hours->toBe(1)
+        ->comparison_notes->toContain('Terlambat masuk 10 menit.');
+})->with([
+    'sunday day' => ['2026-12-06', 'day', '11:00', '12:00', '17:00', '17:30', '19:00'],
+    'sunday night' => ['2026-12-06', 'night', '23:00', '00:00', '05:00', '05:30', '07:00'],
+    'monday day' => ['2026-12-07', 'day', '11:00', '12:00', '17:00', '17:30', '19:00'],
+    'monday night' => ['2026-12-07', 'night', '23:00', '00:00', '05:00', '05:30', '07:00'],
+    'tuesday day' => ['2026-12-08', 'day', '11:00', '12:00', '17:00', '17:30', '19:00'],
+    'tuesday night' => ['2026-12-08', 'night', '23:00', '00:00', '05:00', '05:30', '07:00'],
+    'wednesday day' => ['2026-12-09', 'day', '11:00', '12:00', '17:00', '17:30', '19:00'],
+    'wednesday night' => ['2026-12-09', 'night', '23:00', '00:00', '05:00', '05:30', '07:00'],
+    'thursday day' => ['2026-12-10', 'day', '11:00', '12:00', '17:00', '17:30', '19:00'],
+    'thursday night' => ['2026-12-10', 'night', '23:00', '00:00', '05:00', '05:30', '07:00'],
+    'friday day' => ['2026-12-11', 'day', '10:00', '11:30', '17:00', '17:30', '19:00'],
+    'friday night' => ['2026-12-11', 'night', '23:00', '00:00', '05:00', '05:30', '07:00'],
+    'saturday day' => ['2026-12-12', 'day', '11:00', '12:00', '15:00', '15:30', '17:00'],
+    'saturday night' => ['2026-12-12', 'night', '23:00', '00:00', '03:00', '03:30', '05:00'],
+]);
+
+test('qc aging first in lateness is marked late while second out is missing', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Quality']);
+    $jabatan = Jabatan::factory()->create(['name' => 'QC Aging']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-12-10',
+            'status' => 'present',
+            'first_in' => '08:10',
+            'first_out' => '11:00',
+            'second_in' => '12:00',
+            'second_out' => null,
+            'overtime_in' => null,
+            'overtime_out' => null,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->status->toBe('late')
+        ->late_minutes->toBe(10)
+        ->late_penalty_hours->toBe(1)
+        ->has_missing_punch->toBeTrue()
+        ->requires_review->toBeTrue()
+        ->comparison_notes->toContain('Terlambat masuk 10 menit.');
+});
+
+test('qc aging first in lateness follows the configured attendance tolerance', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Quality']);
+    $jabatan = Jabatan::factory()->create(['name' => 'QC Aging']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+    ]);
+    $policySettings = app(AttendancePolicySettings::class);
+    $payload = [
+        'karyawan_id' => $employee->id,
+        'attendance_date' => '2026-12-10',
+        'status' => 'present',
+        'first_in' => '08:05',
+        'first_out' => '11:00',
+        'second_in' => '12:00',
+        'second_out' => '17:00',
+        'overtime_in' => null,
+        'overtime_out' => null,
+    ];
+    $policySettings->updateToleranceMinutes(5);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), $payload)
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->status->toBe('present')
+        ->late_minutes->toBe(0);
+
+    $policySettings->updateToleranceMinutes(3);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), $payload)
+        ->assertRedirect();
+
+    expect($record->refresh())
+        ->status->toBe('late')
+        ->late_minutes->toBe(5)
+        ->late_penalty_hours->toBe(1);
+});
+
 test('qc aging counts second out one minute before sixteen as one hour late', function () {
     $admin = User::factory()->create(['role' => 5]);
     $department = Department::factory()->create(['name' => 'Quality']);

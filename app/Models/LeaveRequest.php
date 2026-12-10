@@ -20,6 +20,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'attachment_name',
     'created_by',
     'updated_by',
+    'use_annual_leave',
+    'annual_leave_days',
+    'unpaid_absence_days',
+    'payroll_status',
+    'balance_year',
 ])]
 class LeaveRequest extends Model
 {
@@ -35,6 +40,10 @@ class LeaveRequest extends Model
             'starts_on' => 'date',
             'ends_on' => 'date',
             'total_days' => 'integer',
+            'use_annual_leave' => 'boolean',
+            'annual_leave_days' => 'decimal:1',
+            'unpaid_absence_days' => 'decimal:1',
+            'balance_year' => 'integer',
         ];
     }
 
@@ -51,6 +60,11 @@ class LeaveRequest extends Model
     public function attendanceRecords(): HasMany
     {
         return $this->hasMany(AttendanceRecord::class);
+    }
+
+    public function leaveUsages(): HasMany
+    {
+        return $this->hasMany(LeaveRequestLeaveUsage::class);
     }
 
     public function createdBy(): BelongsTo

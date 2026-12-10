@@ -43,6 +43,13 @@ class PayrollAuditService
         'payroll_setting_created' => 'Konfigurasi payroll dibuat',
         'payroll_setting_updated' => 'Konfigurasi payroll diubah',
         'payroll_setting_deleted' => 'Konfigurasi payroll dihapus',
+        'payroll_attendance_exemption_created' => 'Exemption presensi dibuat',
+        'payroll_attendance_exemption_updated' => 'Exemption presensi diubah',
+        'payroll_attendance_exemption_deleted' => 'Exemption presensi dihapus',
+        'annual_leave_policy_created' => 'Kebijakan cuti tahunan dibuat',
+        'annual_leave_policy_updated' => 'Kebijakan cuti tahunan diubah',
+        'annual_leave_policy_deleted' => 'Kebijakan cuti tahunan dihapus',
+        'leave_balance_adjusted' => 'Saldo cuti tahunan dikoreksi',
     ];
 
     public const EMPLOYEE_FIELDS = [
@@ -113,6 +120,7 @@ class PayrollAuditService
 
     public const PAYROLL_PERIOD_FIELDS = [
         'name' => 'Nama periode',
+        'period_month' => 'Bulan payroll',
         'start_date' => 'Tanggal mulai',
         'end_date' => 'Tanggal selesai',
         'pay_date' => 'Tanggal bayar',
@@ -120,6 +128,8 @@ class PayrollAuditService
         'total_gross' => 'Total gross',
         'total_deductions' => 'Total potongan',
         'total_net' => 'Total net',
+        'total_employer_cost' => 'Total kontribusi perusahaan',
+        'total_company_cost' => 'Total biaya perusahaan',
         'processed_by' => 'Diproses oleh',
         'processed_at' => 'Waktu diproses',
         'notes' => 'Catatan',
@@ -128,12 +138,38 @@ class PayrollAuditService
     public const PAYROLL_ITEM_FIELDS = [
         'base_salary' => 'Gaji pokok',
         'fixed_salary' => 'Gaji tetap',
+        'regular_work_salary' => 'Gaji kerja periode',
+        'holiday_work_salary' => 'Gaji kerja libur',
+        'holiday_overtime_salary' => 'Gaji lembur libur',
         'overtime_salary' => 'Gaji overtime',
         'night_shift_salary' => 'Gaji shift malam',
         'allowances' => 'Tunjangan',
         'bonus' => 'Bonus',
+        'thr_salary' => 'THR',
         'gross_salary' => 'Gross salary',
+        'work_days' => 'Hari kerja',
+        'paid_leave_days' => 'Cuti dibayar',
+        'unpaid_leave_days' => 'Cuti tidak dibayar',
+        'annual_leave_days' => 'Cuti tahunan',
+        'worked_hours' => 'Jam kerja',
+        'overtime_hours' => 'Jam overtime',
+        'night_shift_units' => 'Unit shift malam',
         'bpjs_deduction' => 'Potongan BPJS',
+        'employee_jht' => 'JHT karyawan',
+        'employee_jp' => 'JP karyawan',
+        'employee_health' => 'BPJS Kesehatan karyawan',
+        'dependent_health' => 'BPJS tanggungan',
+        'company_jht' => 'JHT perusahaan',
+        'company_jp' => 'JP perusahaan',
+        'company_jkk' => 'JKK perusahaan',
+        'company_jkm' => 'JKM perusahaan',
+        'company_health' => 'BPJS Kesehatan perusahaan',
+        'taxable_income' => 'Dasar pajak',
+        'ptkp_code' => 'PTKP',
+        'ter_category' => 'Kategori TER',
+        'ter_rate' => 'Rate TER',
+        'pph21' => 'PPh 21',
+        'tax_status' => 'Status pajak',
         'water_fee' => 'Iuran air',
         'locker_fee' => 'Iuran locker',
         'penalty' => 'Denda',
@@ -148,6 +184,7 @@ class PayrollAuditService
         'name' => 'Nama variable',
         'amount' => 'Nominal',
         'schedule_type' => 'Jadwal',
+        'payout_period' => 'Periode pembayaran',
         'start_date' => 'Tanggal mulai',
         'end_date' => 'Tanggal akhir',
         'is_active' => 'Status aktif',
@@ -157,6 +194,15 @@ class PayrollAuditService
     public const PAYROLL_VARIABLE_FIELDS = [
         'type' => 'Jenis',
         'name' => 'Nama',
+    ];
+
+    public const PAYROLL_ATTENDANCE_EXEMPTION_FIELDS = [
+        'karyawan_id' => 'Karyawan',
+        'starts_on' => 'Berlaku mulai',
+        'ends_on' => 'Berlaku sampai',
+        'is_active' => 'Status aktif',
+        'reason' => 'Alasan',
+        'notes' => 'Catatan',
     ];
 
     public const VISIBILITY_FIELDS = [

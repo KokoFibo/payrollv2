@@ -25,8 +25,16 @@ class SaveLeaveRequestRequest extends FormRequest
             'ends_on' => ['required', 'date', 'after_or_equal:starts_on'],
             'reason' => ['required', 'string', 'max:500'],
             'notes' => ['nullable', 'string', 'max:1000'],
+            'use_annual_leave' => ['sometimes', 'boolean'],
             'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
         ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->merge([
+            'use_annual_leave' => $this->boolean('use_annual_leave'),
+        ]);
     }
 
     /**

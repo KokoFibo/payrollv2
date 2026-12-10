@@ -11,6 +11,7 @@ use App\Models\Department;
 use App\Models\Directorate;
 use App\Models\Jabatan;
 use App\Models\Karyawan;
+use App\Models\PayrollAttendanceExemption;
 use App\Models\SpecialWorkSchedule;
 use App\Support\Attendance\AttendanceAnomalyScanner;
 use App\Support\Attendance\AttendanceManualHoursSettings;
@@ -19,6 +20,7 @@ use App\Support\Attendance\AttendancePolicySettings;
 use App\Support\Attendance\AttendanceRecordEditor;
 use App\Support\Attendance\AttendanceScheduleGuideData;
 use App\Support\Attendance\NationalHolidayResolver;
+use App\Support\FrontendTableColumnSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -34,8 +36,12 @@ use Throwable;
 
 class AttendanceController extends Controller
 {
+    /** @var array<string, list<int>> */
+    private array $exemptEmployeeIdsByDate = [];
+
     public function __construct(
         private AttendancePolicySettings $attendancePolicySettings,
+        private readonly FrontendTableColumnSettings $tableColumns,
     ) {}
 
     private const SORT_COLUMNS = [
@@ -59,6 +65,13 @@ class AttendanceController extends Controller
         'notes' => 'attendance_records.notes',
         'has_missing_punch' => 'attendance_records.has_missing_punch',
         'monthly_review_count' => 'monthly_review_count',
+        'employee.company' => 'employee_companies.name',
+        'employee.directorate' => 'employee_directorates.name',
+        'employee.department' => 'employee_departments.name',
+        'employee.position' => 'employee_jabatans.name',
+        'expected_check_in' => 'attendance_records.expected_check_in',
+        'expected_check_out' => 'attendance_records.expected_check_out',
+        'early_leave_minutes' => 'attendance_records.early_leave_minutes',
     ];
 
     public function index(
@@ -254,6 +267,7 @@ class AttendanceController extends Controller
                 'departments' => $departmentOptions,
                 'jabatans' => $jabatanOptions,
             ],
+            'extraColumns' => $this->tableColumns->visibleColumns('attendance'),
             'dateInfo' => [
                 'isSunday' => $attendanceDateValue->isSunday(),
                 'isHoliday' => $nationalHoliday !== null,
@@ -330,6 +344,14 @@ class AttendanceController extends Controller
             ]);
         }
 
+        $exemptEmployeeIds = PayrollAttendanceExemption::query()
+            ->overlapping($startsOn->toDateString(), $endsOn->toDateString())
+            ->pluck('karyawan_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
         return response()->json($scanner->scan($startsOn, $endsOn, [
             'short_work_minutes' => (int) (
                 $validated['short_work_minutes']
@@ -343,6 +365,7 @@ class AttendanceController extends Controller
                 $validated['overtime_threshold_hours']
                 ?? config('attendance.anomaly_scan.overtime_threshold_hours', 4)
             ),
+            'excluded_employee_ids' => $exemptEmployeeIds,
         ]));
     }
 
@@ -572,7 +595,7 @@ class AttendanceController extends Controller
      */
     private function attendanceRow(AttendanceRecord $record): array
     {
-        return [
+        $row = [
             'id' => $record->id,
             'has_attendance' => true,
             'manual_hours_editable' => $record->leave_request_id === null,
@@ -649,6 +672,9 @@ class AttendanceController extends Controller
                 'position' => $record->karyawan->jabatan?->name,
             ],
         ];
+        $row['extra_values'] = $this->tableColumns->extraValues($row, 'attendance');
+
+        return $row;
     }
 
     private function filteredQuery(
@@ -679,6 +705,10 @@ class AttendanceController extends Controller
 
         return $this->dayQuery($attendanceDate)
             ->leftJoin('karyawans as employees', 'employees.id', '=', 'attendance_records.karyawan_id')
+            ->leftJoin('companies as employee_companies', 'employee_companies.id', '=', 'employees.company_id')
+            ->leftJoin('directorates as employee_directorates', 'employee_directorates.id', '=', 'employees.directorate_id')
+            ->leftJoin('departments as employee_departments', 'employee_departments.id', '=', 'employees.department_id')
+            ->leftJoin('jabatans as employee_jabatans', 'employee_jabatans.id', '=', 'employees.jabatan_id')
             ->select('attendance_records.*')
             ->selectSub($monthlyReviewCount, 'monthly_review_count')
             ->with([
@@ -727,8 +757,10 @@ class AttendanceController extends Controller
         string $direction,
         int $perPage,
     ): LengthAwarePaginator {
+        $exemptEmployeeIds = $this->exemptEmployeeIdsOn($attendanceDate);
         $employeeFilters = function (Builder $query) use (
             $attendanceDate,
+            $exemptEmployeeIds,
             $companyId,
             $directorateId,
             $departmentId,
@@ -741,6 +773,10 @@ class AttendanceController extends Controller
                     $query->whereNull('tanggal_bergabung')
                         ->orWhereDate('tanggal_bergabung', '<=', $attendanceDate);
                 })
+                ->when(
+                    $exemptEmployeeIds !== [],
+                    fn (Builder $query) => $query->whereNotIn('id', $exemptEmployeeIds),
+                )
                 ->when($companyId !== '', fn (Builder $query) => $query->where('company_id', $companyId))
                 ->when($directorateId !== '', fn (Builder $query) => $query->where('directorate_id', $directorateId))
                 ->when($departmentId !== '', fn (Builder $query) => $query->where('department_id', $departmentId))
@@ -753,8 +789,7 @@ class AttendanceController extends Controller
                 });
         };
 
-        $attendanceRows = AttendanceRecord::query()
-            ->where('attendance_date', $attendanceDate)
+        $attendanceRows = $this->dayQuery($attendanceDate)
             ->whereIn('status', ['leave', 'sick', 'permission', 'absent'])
             ->whereHas('karyawan', $employeeFilters)
             ->with([
@@ -784,18 +819,18 @@ class AttendanceController extends Controller
         $rows = $attendanceRows
             ->concat($withoutRecords)
             ->sort(function (array $left, array $right) use ($sort, $direction): int {
-                $leftName = (string) ($left['employee']['name'] ?? '');
-                $rightName = (string) ($right['employee']['name'] ?? '');
-                $leftNip = (string) ($left['employee']['nip'] ?? '');
-                $rightNip = (string) ($right['employee']['nip'] ?? '');
-                $comparison = $sort === 'employee.name'
-                    ? strcasecmp($leftName, $rightName)
-                    : strnatcasecmp($leftNip, $rightNip);
-                $comparison = $comparison !== 0
-                    ? $comparison
-                    : ($sort === 'employee.name'
-                        ? strnatcasecmp($leftNip, $rightNip)
-                        : strcasecmp($leftName, $rightName));
+                $leftValue = data_get($left, $sort);
+                $rightValue = data_get($right, $sort);
+                $comparison = is_numeric($leftValue) && is_numeric($rightValue)
+                    ? ((float) $leftValue <=> (float) $rightValue)
+                    : strnatcasecmp((string) $leftValue, (string) $rightValue);
+
+                if ($comparison === 0) {
+                    $comparison = strnatcasecmp(
+                        (string) data_get($left, 'employee.nip'),
+                        (string) data_get($right, 'employee.nip'),
+                    );
+                }
 
                 return $direction === 'desc' ? -$comparison : $comparison;
             })
@@ -819,7 +854,7 @@ class AttendanceController extends Controller
      */
     private function notRecordedRow(Karyawan $employee, string $attendanceDate): array
     {
-        return [
+        $row = [
             'id' => null,
             'has_attendance' => false,
             'manual_hours_editable' => false,
@@ -882,12 +917,15 @@ class AttendanceController extends Controller
                 'position' => $employee->jabatan?->name,
             ],
         ];
+        $row['extra_values'] = $this->tableColumns->extraValues($row, 'attendance');
+
+        return $row;
     }
 
     private function notAttendingCount(string $attendanceDate): int
     {
-        $records = AttendanceRecord::query()
-            ->where('attendance_date', $attendanceDate)
+        $exemptEmployeeIds = $this->exemptEmployeeIdsOn($attendanceDate);
+        $records = $this->dayQuery($attendanceDate)
             ->whereIn('status', ['leave', 'sick', 'permission', 'absent'])
             ->count();
         $withoutRecords = Karyawan::query()
@@ -896,6 +934,10 @@ class AttendanceController extends Controller
                 $query->whereNull('tanggal_bergabung')
                     ->orWhereDate('tanggal_bergabung', '<=', $attendanceDate);
             })
+            ->when(
+                $exemptEmployeeIds !== [],
+                fn (Builder $query) => $query->whereNotIn('id', $exemptEmployeeIds),
+            )
             ->whereDoesntHave('attendanceRecords', function (Builder $query) use ($attendanceDate): void {
                 $query->where('attendance_date', $attendanceDate);
             })
@@ -978,7 +1020,32 @@ class AttendanceController extends Controller
 
     private function dayQuery(string $attendanceDate): Builder
     {
-        return AttendanceRecord::query()->where('attendance_date', $attendanceDate);
+        $exemptEmployeeIds = $this->exemptEmployeeIdsOn($attendanceDate);
+
+        return AttendanceRecord::query()
+            ->where('attendance_date', $attendanceDate)
+            ->when(
+                $exemptEmployeeIds !== [],
+                fn (Builder $query) => $query->whereNotIn('karyawan_id', $exemptEmployeeIds),
+            );
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function exemptEmployeeIdsOn(string $attendanceDate): array
+    {
+        if (! array_key_exists($attendanceDate, $this->exemptEmployeeIdsByDate)) {
+            $this->exemptEmployeeIdsByDate[$attendanceDate] = PayrollAttendanceExemption::query()
+                ->activeOn($attendanceDate)
+                ->pluck('karyawan_id')
+                ->map(fn (mixed $id): int => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
+        }
+
+        return $this->exemptEmployeeIdsByDate[$attendanceDate];
     }
 
     private function validAttendanceDate(string $date): string

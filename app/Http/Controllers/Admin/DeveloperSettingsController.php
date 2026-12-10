@@ -4,14 +4,18 @@ namespace App\Http\Controllers\Admin;
 
 use App\Enums\KaryawanStatus;
 use App\Http\Controllers\Controller;
+use App\Models\AnnualLeavePolicy;
 use App\Models\AttendanceRecord;
 use App\Models\CalendarOverride;
 use App\Models\Company;
 use App\Models\Department;
 use App\Models\Directorate;
+use App\Models\EmployeeLeaveBalance;
 use App\Models\Jabatan;
 use App\Models\Karyawan;
+use App\Models\PayrollAttendanceExemption;
 use App\Models\RegularWorkSchedule;
+use App\Models\Setting;
 use App\Models\SpecialWorkSchedule;
 use App\Support\AdminSalaryVisibility;
 use App\Support\Attendance\AttendanceBulkCorrectionService;
@@ -22,6 +26,8 @@ use App\Support\Payroll\KaryawanMigrationService;
 use App\Support\PayrollAuditService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -51,6 +57,8 @@ class DeveloperSettingsController extends Controller
             'regular-work-schedules',
             'work-schedules',
             'attendance-bulk',
+            'attendance-exemptions',
+            'annual-leave-policies',
             'payroll-adjustment-import',
         ], true)) {
             $initialSection = 'master';
@@ -281,6 +289,72 @@ class DeveloperSettingsController extends Controller
                     : null,
                 'notes' => $override->notes,
             ]);
+        $attendanceExemptions = PayrollAttendanceExemption::query()
+            ->with('karyawan:id,nip,nama,metode_penggajian,status_karyawan')
+            ->orderByDesc('is_active')
+            ->orderByDesc('starts_on')
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn (PayrollAttendanceExemption $exemption): array => [
+                'id' => $exemption->id,
+                'employee' => [
+                    'id' => $exemption->karyawan->id,
+                    'nip' => $exemption->karyawan->nip,
+                    'name' => $exemption->karyawan->nama,
+                ],
+                'starts_on' => $exemption->starts_on->toDateString(),
+                'ends_on' => $exemption->ends_on?->toDateString(),
+                'is_active' => $exemption->is_active,
+                'reason' => $exemption->reason,
+                'notes' => $exemption->notes,
+            ])
+            ->all();
+        $applicationSettings = [
+            'company_name' => Setting::query()->where('key', 'company_name')->value('value')
+                ?? config('payroll.company_name'),
+            'jp_salary_cap' => (int) (
+                Setting::query()->where('key', 'jp_salary_cap')->value('value')
+                ?? config('payroll.settings.payroll.jp_salary_cap.value')
+            ),
+            'jkk_company_rate' => (float) (
+                Setting::query()->where('key', 'jkk_company_rate')->value('value')
+                ?? config('payroll.settings.payroll.jkk_company_rate.value')
+            ),
+        ];
+        $annualLeavePolicies = AnnualLeavePolicy::query()
+            ->withCount('balances')
+            ->orderByDesc('year')
+            ->get()
+            ->map(fn (AnnualLeavePolicy $policy): array => [
+                'id' => $policy->id,
+                'year' => $policy->year,
+                'entitlement_days' => (float) $policy->entitlement_days,
+                'carry_over_max_days' => (float) $policy->carry_over_max_days,
+                'notes' => $policy->notes,
+                'balances_count' => $policy->balances_count,
+            ])
+            ->all();
+        $leaveBalances = EmployeeLeaveBalance::query()
+            ->with('karyawan:id,nip,nama')
+            ->orderByDesc('year')
+            ->orderBy('karyawan_id')
+            ->limit(500)
+            ->get()
+            ->map(fn (EmployeeLeaveBalance $balance): array => [
+                'id' => $balance->id,
+                'employee' => [
+                    'id' => $balance->karyawan->id,
+                    'nip' => $balance->karyawan->nip,
+                    'name' => $balance->karyawan->nama,
+                ],
+                'year' => $balance->year,
+                'entitlement_days' => (float) $balance->entitlement_days,
+                'carry_over_days' => (float) $balance->carry_over_days,
+                'adjustment_days' => (float) $balance->adjustment_days,
+                'used_days' => (float) $balance->used_days,
+                'available_days' => $balance->availableDays(),
+            ])
+            ->all();
 
         return Inertia::render('DeveloperSettings/Index', [
             'resource' => $resource,
@@ -302,6 +376,10 @@ class DeveloperSettingsController extends Controller
             'attendanceCleanupResult' => session('attendance_cleanup_result'),
             'payrollAdjustmentImportResult' => session('payroll_adjustment_import_result'),
             'calendarOverrides' => $calendarOverrides,
+            'attendanceExemptions' => $attendanceExemptions,
+            'applicationSettings' => $applicationSettings,
+            'annualLeavePolicies' => $annualLeavePolicies,
+            'leaveBalances' => $leaveBalances,
             'specialWorkSchedules' => $specialWorkSchedules,
             'regularWorkSchedules' => $regularWorkSchedules,
             'scheduleGuide' => [
@@ -399,6 +477,52 @@ class DeveloperSettingsController extends Controller
             'type' => 'success',
             'title' => 'Toleransi attendance diperbarui',
             'message' => 'Toleransi keterlambatan punch masuk berhasil diubah.',
+        ]);
+    }
+
+    public function updateApplicationSettings(
+        Request $request,
+        PayrollAuditService $payrollAuditService,
+    ): RedirectResponse {
+        Gate::authorize('access-developer-settings');
+
+        $validated = $request->validate([
+            'company_name' => ['required', 'string', 'max:100'],
+            'jp_salary_cap' => ['required', 'integer', 'between:0,999999999999'],
+            'jkk_company_rate' => ['required', 'numeric', 'between:0,100'],
+        ]);
+
+        DB::transaction(function () use ($validated, $request, $payrollAuditService): void {
+            Setting::putMany('general', [
+                'company_name' => $validated['company_name'],
+            ]);
+            Setting::putMany('payroll', [
+                'jp_salary_cap' => $validated['jp_salary_cap'],
+                'jkk_company_rate' => $validated['jkk_company_rate'],
+            ]);
+            Cache::forget('app.company_name');
+            $payrollAuditService->record(
+                eventType: 'payroll_setting_updated',
+                subjectType: 'application_settings',
+                subjectId: null,
+                subjectLabel: 'Parameter organisasi dan payroll',
+                changes: collect($validated)
+                    ->map(fn (mixed $value, string $field): array => [
+                        'field' => $field,
+                        'label' => $field,
+                        'old' => null,
+                        'new' => $value,
+                    ])
+                    ->values()
+                    ->all(),
+                actor: $request->user(),
+            );
+        });
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'title' => 'Parameter aplikasi diperbarui',
+            'message' => 'Nama organisasi, batas JP, dan tarif JKK berhasil disimpan.',
         ]);
     }
 

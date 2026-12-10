@@ -192,6 +192,16 @@ class Karyawan extends Model
         return $this->hasMany(LeaveRequest::class);
     }
 
+    public function attendanceExemptions(): HasMany
+    {
+        return $this->hasMany(PayrollAttendanceExemption::class);
+    }
+
+    public function leaveBalances(): HasMany
+    {
+        return $this->hasMany(EmployeeLeaveBalance::class);
+    }
+
     public function payrollItems(): HasMany
     {
         return $this->hasMany(PayrollItem::class);

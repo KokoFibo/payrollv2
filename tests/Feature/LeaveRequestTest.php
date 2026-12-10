@@ -2,6 +2,7 @@
 
 use App\Enums\KaryawanStatus;
 use App\Enums\PayrollMethod;
+use App\Models\AnnualLeavePolicy;
 use App\Models\AttendanceRecord;
 use App\Models\Karyawan;
 use App\Models\LeaveRequest;
@@ -15,6 +16,11 @@ use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function (): void {
     Storage::fake('payroll_s3');
+    AnnualLeavePolicy::query()->create([
+        'year' => 2026,
+        'entitlement_days' => 12,
+        'carry_over_max_days' => 3,
+    ]);
 });
 
 test('admin can manually create cuti sakit and izin for monthly employees', function (

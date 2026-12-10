@@ -160,7 +160,7 @@ class AttendanceScheduleGuideData
     public function requirements(): array
     {
         $tolerance = $this->policySettings?->toleranceMinutes()
-            ?? (int) config('attendance.tolerance_minutes', 3);
+            ?? (int) config('attendance.tolerance_minutes');
         $breakGrace = (int) config('attendance.break_window_grace_minutes', 45);
         $profiles = $this->profiles();
 

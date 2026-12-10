@@ -17,6 +17,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             RoleSeeder::class,
             SettingsSeeder::class,
+            TaxTerRateSeeder::class,
             AdminVisibilitySettingSeeder::class,
             PayrollVariableSeeder::class,
             NationalHolidaySeeder::class,

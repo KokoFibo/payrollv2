@@ -774,9 +774,9 @@ class AttendanceTimeCalculator
     private function fallbackToleranceMinutes(): int
     {
         try {
-            return (int) config('attendance.tolerance_minutes', 3);
+            return (int) config('attendance.tolerance_minutes');
         } catch (\Throwable) {
-            return 3;
+            return AttendancePolicySettings::DEFAULT_TOLERANCE_MINUTES;
         }
     }
 

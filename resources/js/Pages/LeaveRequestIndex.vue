@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { Head, router, useForm } from "@inertiajs/vue3";
 import { useConfirm } from "primevue/useconfirm";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
@@ -21,6 +21,9 @@ const editingRequest = ref(null);
 const selectedEmployee = ref(null);
 const attachmentFile = ref(null);
 const attachmentInputKey = ref(0);
+const balancePreview = ref(null);
+const balancePreviewLoading = ref(false);
+const balancePreviewError = ref("");
 const search = ref(props.filters.search);
 const typeFilter = ref(props.filters.type);
 const form = useForm({
@@ -30,6 +33,7 @@ const form = useForm({
     ends_on: "",
     reason: "",
     notes: "",
+    use_annual_leave: true,
     attachment: null,
 });
 
@@ -45,6 +49,8 @@ function openCreate() {
     form.reset();
     form.clearErrors();
     form.type = "leave";
+    form.use_annual_leave = true;
+    balancePreview.value = null;
     attachmentInputKey.value++;
     dialogVisible.value = true;
 }
@@ -63,7 +69,9 @@ function openEdit(row) {
     form.ends_on = row.ends_on;
     form.reason = row.reason;
     form.notes = row.notes ?? "";
+    form.use_annual_leave = row.use_annual_leave;
     form.attachment = null;
+    balancePreview.value = null;
     attachmentInputKey.value++;
     dialogVisible.value = true;
 }
@@ -71,6 +79,11 @@ function openEdit(row) {
 function updateEmployee(employee) {
     selectedEmployee.value = employee;
     form.karyawan_id = employee?.value ?? null;
+}
+
+function updateType(type) {
+    form.type = type;
+    form.use_annual_leave = type === "leave";
 }
 
 function chooseAttachment(event) {
@@ -154,6 +167,57 @@ function typeSeverity(type) {
         permission: "info",
     }[type] || "secondary";
 }
+
+watch(
+    () => [form.karyawan_id, form.starts_on, form.ends_on, form.type, form.use_annual_leave],
+    () => loadBalancePreview(),
+);
+
+async function loadBalancePreview() {
+    balancePreviewError.value = "";
+
+    if (!form.karyawan_id || !form.starts_on || !form.ends_on) {
+        balancePreview.value = null;
+
+        return;
+    }
+
+    balancePreviewLoading.value = true;
+
+    try {
+        const query = new URLSearchParams({
+            karyawan_id: form.karyawan_id,
+            starts_on: form.starts_on,
+            ends_on: form.ends_on,
+            type: form.type,
+            use_annual_leave: form.use_annual_leave ? "1" : "0",
+        });
+        const response = await fetch(`${route("admin.leave-requests.balance-preview")}?${query}`, {
+            headers: {
+                Accept: "application/json",
+                "X-Requested-With": "XMLHttpRequest",
+            },
+            credentials: "same-origin",
+        });
+        const payload = await response.json();
+
+        if (!response.ok) {
+            balancePreview.value = null;
+            balancePreviewError.value = payload.errors
+                ? Object.values(payload.errors).flat()[0]
+                : payload.message || "Saldo cuti tidak dapat dihitung.";
+
+            return;
+        }
+
+        balancePreview.value = payload;
+    } catch {
+        balancePreview.value = null;
+        balancePreviewError.value = "Saldo cuti tidak dapat dihubungi.";
+    } finally {
+        balancePreviewLoading.value = false;
+    }
+}
 </script>
 
 <template>
@@ -202,6 +266,20 @@ function typeSeverity(type) {
                             </template>
                         </Column>
                         <Column field="total_days" header="Hari kerja" style="min-width: 100px" />
+                        <Column header="Cuti Tahunan" style="min-width: 140px">
+                            <template #body="{ data }">
+                                <Tag :severity="data.use_annual_leave ? 'success' : 'secondary'">
+                                    {{ data.use_annual_leave ? `${data.annual_leave_days} hari` : "Tidak memakai" }}
+                                </Tag>
+                            </template>
+                        </Column>
+                        <Column header="Payroll" style="min-width: 110px">
+                            <template #body="{ data }">
+                                <Tag :severity="data.payroll_status === 'paid' ? 'success' : data.payroll_status === 'partial' ? 'warn' : 'danger'">
+                                    {{ data.payroll_status === "paid" ? "Dibayar" : data.payroll_status === "partial" ? "Sebagian" : "Tidak dibayar" }}
+                                </Tag>
+                            </template>
+                        </Column>
                         <Column header="Alasan" style="min-width: 240px">
                             <template #body="{ data }">
                                 <p class="line-clamp-2">{{ data.reason }}</p>
@@ -268,7 +346,14 @@ function typeSeverity(type) {
                 </FormField>
                 <div class="grid gap-4 sm:grid-cols-3">
                     <FormField label="Jenis" :error="form.errors.type" required>
-                        <Select v-model="form.type" :options="types" option-label="label" option-value="value" class="w-full" />
+                        <Select
+                            :model-value="form.type"
+                            :options="types"
+                            option-label="label"
+                            option-value="value"
+                            class="w-full"
+                            @update:model-value="updateType"
+                        />
                     </FormField>
                     <FormField label="Tanggal mulai" :error="form.errors.starts_on" required>
                         <InputText v-model="form.starts_on" type="date" class="w-full" />
@@ -276,6 +361,41 @@ function typeSeverity(type) {
                     <FormField label="Tanggal selesai" :error="form.errors.ends_on" required>
                         <InputText v-model="form.ends_on" type="date" class="w-full" />
                     </FormField>
+                </div>
+                <label class="flex items-start gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                    <Checkbox
+                        v-model="form.use_annual_leave"
+                        binary
+                    />
+                    <span>
+                        <span class="block text-sm font-semibold text-slate-800 dark:text-slate-100">
+                            Potong cuti tahunan
+                        </span>
+                        <span class="block text-xs text-slate-500">
+                            Centang agar pengajuan dihitung dibayar menggunakan saldo cuti tahunan.
+                            Jika tidak dicentang, seluruh hari kerja dihitung tidak dibayar.
+                        </span>
+                        <span v-if="form.errors.use_annual_leave" class="mt-1 block text-xs font-medium text-red-600">
+                            {{ form.errors.use_annual_leave }}
+                        </span>
+                    </span>
+                </label>
+                <div v-if="balancePreviewError" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/5 dark:text-red-300">
+                    {{ balancePreviewError }}
+                </div>
+                <div v-else-if="balancePreviewLoading" class="rounded-xl border border-slate-200 p-3 text-xs text-slate-500 dark:border-slate-700">
+                    Menghitung saldo cuti...
+                </div>
+                <div v-else-if="balancePreview" class="rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs leading-6 text-sky-900 dark:border-sky-500/20 dark:bg-sky-500/5 dark:text-sky-100">
+                    <p class="font-semibold">
+                        Hari kerja {{ balancePreview.working_days }} ·
+                        Dibayar {{ balancePreview.paid_days }} ·
+                        Tidak dibayar {{ balancePreview.unpaid_days }}
+                    </p>
+                    <p v-for="balance in balancePreview.balances" :key="balance.year">
+                        Saldo {{ balance.year }}: {{ balance.available_days }} hari,
+                        dipakai request ini {{ balance.used_for_request }} hari.
+                    </p>
                 </div>
                 <FormField label="Alasan" :error="form.errors.reason" required>
                     <Textarea v-model="form.reason" rows="3" class="w-full" placeholder="Alasan cuti, sakit, atau izin" />

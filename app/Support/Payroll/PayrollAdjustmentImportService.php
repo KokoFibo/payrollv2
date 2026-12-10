@@ -110,11 +110,17 @@ class PayrollAdjustmentImportService
                         'type' => $adjustment['type'],
                         'name' => $adjustment['name'],
                         'amount' => $adjustment['amount'],
-                        'schedule_type' => 'one_time',
+                        'schedule_type' => $adjustment['schedule_type'],
+                        'payout_period' => $adjustment['schedule_type'] === 'annual'
+                            ? substr($adjustment['date'], 0, 7)
+                            : null,
                         'start_date' => $adjustment['date'],
                         'end_date' => $adjustment['date'],
                         'is_active' => true,
                         'notes' => $adjustment['notes'],
+                        'source_type' => 'bonuspotongans',
+                        'source_id' => $adjustment['source_id'],
+                        'source_field' => $adjustment['source_field'],
                         'created_by' => $user->id,
                         'updated_by' => $user->id,
                         'created_at' => $now,
@@ -252,6 +258,9 @@ class PayrollAdjustmentImportService
                     'amount' => $amount,
                     'date' => $date,
                     'notes' => $notes,
+                    'schedule_type' => $definition['name'] === 'THR' ? 'annual' : 'one_time',
+                    'source_id' => (int) $source->source_id,
+                    'source_field' => $field,
                 ];
                 $matchedEmployeeIds[$employee->id] = true;
             }
@@ -266,7 +275,7 @@ class PayrollAdjustmentImportService
         if ($matchedEmployeeIds !== []) {
             $existing = DB::table('payroll_adjustments')
                 ->whereIn('karyawan_id', array_keys($matchedEmployeeIds))
-                ->where('notes', 'like', 'Import bonuspotongans #%')
+                ->where('source_type', 'bonuspotongans')
                 ->get([
                     'id',
                     'karyawan_id',
@@ -278,6 +287,10 @@ class PayrollAdjustmentImportService
                     'end_date',
                     'is_active',
                     'notes',
+                    'payout_period',
+                    'source_type',
+                    'source_id',
+                    'source_field',
                 ])
                 ->mapWithKeys(fn (object $adjustment): array => [
                     $this->existingIdentity($adjustment) => $adjustment,

@@ -30,6 +30,7 @@ const payDay = new Date(now.getFullYear(), now.getMonth() + 1, 25).toISOString()
 
 const form = useForm({
     name: `Payroll ${periodName}`,
+    period_month: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`,
     start_date: firstDay,
     end_date: lastDay,
     pay_date: payDay,
@@ -45,6 +46,16 @@ const canMutate = computed(() => (
 function openCreate() {
     form.clearErrors();
     dialogVisible.value = true;
+}
+
+function syncPeriodMonth() {
+    const [year, month] = form.period_month.split("-").map(Number);
+    const periodDate = new Date(year, month - 1, 1);
+    const endDate = new Date(year, month, 0);
+    form.name = `Payroll ${new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric" }).format(periodDate)}`;
+    form.start_date = periodDate.toISOString().slice(0, 10);
+    form.end_date = endDate.toISOString().slice(0, 10);
+    form.pay_date = new Date(year, month, 25).toISOString().slice(0, 10);
 }
 
 function save() {
@@ -122,7 +133,7 @@ function statusSeverity(status) {
                         <Column field="name" header="Periode" style="min-width: 220px">
                             <template #body="{ data }">
                                 <p class="font-semibold text-slate-900 dark:text-white">{{ data.name }}</p>
-                                <p class="mt-1 text-xs text-slate-400">{{ data.items_count }} karyawan</p>
+                                <p class="mt-1 text-xs text-slate-400">{{ data.period_month }} · {{ data.items_count }} karyawan</p>
                             </template>
                         </Column>
                         <Column header="Rentang" style="min-width: 190px">
@@ -161,12 +172,9 @@ function statusSeverity(status) {
                 <FormField label="Nama Periode" :error="form.errors.name" required>
                     <InputText v-model="form.name" class="w-full" />
                 </FormField>
-                <div class="grid gap-4 sm:grid-cols-3">
-                    <FormField label="Mulai" :error="form.errors.start_date" required>
-                        <InputText v-model="form.start_date" type="date" class="w-full" />
-                    </FormField>
-                    <FormField label="Selesai" :error="form.errors.end_date" required>
-                        <InputText v-model="form.end_date" type="date" class="w-full" />
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <FormField label="Bulan Payroll" :error="form.errors.period_month" required>
+                        <InputText v-model="form.period_month" type="month" class="w-full" @change="syncPeriodMonth" />
                     </FormField>
                     <FormField label="Tanggal Bayar" :error="form.errors.pay_date" required>
                         <InputText v-model="form.pay_date" type="date" class="w-full" />

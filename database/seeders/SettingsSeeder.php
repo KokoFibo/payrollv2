@@ -22,5 +22,26 @@ class SettingsSeeder extends Seeder
                 );
             }
         }
+
+        foreach (config('frontend_tables.pages', []) as $page) {
+            $value = collect($page['columns'] ?? [])
+                ->map(fn (array $column, string $key): array => [
+                    'key' => $key,
+                    'visible' => (bool) ($column['required'] ?? false)
+                        || (bool) ($column['visible'] ?? false),
+                ])
+                ->values()
+                ->all();
+
+            Setting::query()->updateOrCreate(
+                ['key' => $page['setting_key']],
+                [
+                    'group' => 'tables',
+                    'label' => $page['label'].' Extra Columns',
+                    'value' => json_encode($value, JSON_THROW_ON_ERROR),
+                    'type' => 'json',
+                ],
+            );
+        }
     }
 }
