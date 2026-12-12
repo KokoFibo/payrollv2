@@ -43,6 +43,21 @@ test('super admin and developer can enable attendance manual hours', function (i
         ->assertSessionHasNoErrors();
 
     expect(AdminVisibilitySetting::query()->value('attendance_manual_hours_enabled'))->toBeTrue();
+})->with([
+    'super admin' => [7],
+    'developer' => [8],
+]);
+
+test('super admin setting changes create a payroll audit log', function () {
+    $superAdmin = User::factory()->create(['role' => 7]);
+    AdminVisibilitySetting::factory()->create(['id' => 1]);
+
+    $this->actingAs($superAdmin)
+        ->put(route('admin.super-admin-dashboard.attendance-manual-hours.update'), [
+            'attendance_manual_hours_enabled' => true,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
 
     $auditLog = PayrollAuditLog::query()->firstOrFail();
     expect($auditLog)
@@ -54,10 +69,21 @@ test('super admin and developer can enable attendance manual hours', function (i
         'old' => false,
         'new' => true,
     ]);
-})->with([
-    'super admin' => [7],
-    'developer' => [8],
-]);
+});
+
+test('developer setting changes do not create payroll audit logs', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    AdminVisibilitySetting::factory()->create(['id' => 1]);
+
+    $this->actingAs($developer)
+        ->put(route('admin.super-admin-dashboard.attendance-manual-hours.update'), [
+            'attendance_manual_hours_enabled' => true,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect(PayrollAuditLog::query()->count())->toBe(0);
+});
 
 test('super admin dashboard exposes the attendance manual hours setting', function () {
     $developer = User::factory()->create(['role' => 8]);

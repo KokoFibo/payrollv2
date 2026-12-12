@@ -23,6 +23,7 @@ class LeaveRequestService
         private readonly NationalHolidayResolver $holidayResolver,
         private readonly LeaveAttachmentStorage $attachments,
         private readonly AnnualLeaveService $annualLeave,
+        private readonly LeaveEligibilityService $leaveEligibility,
         private readonly PayrollService $payrollService,
     ) {}
 
@@ -31,9 +32,9 @@ class LeaveRequestService
      */
     public function create(array $data, ?UploadedFile $attachment, User $actor): LeaveRequest
     {
-        $employee = $this->eligibleEmployee((int) $data['karyawan_id']);
         $startsOn = CarbonImmutable::parse($data['starts_on'])->startOfDay();
         $endsOn = CarbonImmutable::parse($data['ends_on'])->startOfDay();
+        $employee = $this->eligibleEmployee((int) $data['karyawan_id'], $startsOn);
         $workingDates = $this->workingDates($startsOn, $endsOn);
 
         $this->assertNoOverlappingRequest($employee, $startsOn, $endsOn);
@@ -105,9 +106,9 @@ class LeaveRequestService
         ?UploadedFile $attachment,
         User $actor,
     ): LeaveRequest {
-        $employee = $this->eligibleEmployee((int) $data['karyawan_id']);
         $startsOn = CarbonImmutable::parse($data['starts_on'])->startOfDay();
         $endsOn = CarbonImmutable::parse($data['ends_on'])->startOfDay();
+        $employee = $this->eligibleEmployee((int) $data['karyawan_id'], $startsOn);
         $workingDates = $this->workingDates($startsOn, $endsOn);
 
         $this->assertEditable($leaveRequest);
@@ -199,9 +200,10 @@ class LeaveRequestService
      */
     public function preview(array $data, User $actor): array
     {
-        $employee = $this->eligibleEmployee((int) $data['karyawan_id']);
+        $startsOn = CarbonImmutable::parse($data['starts_on'])->startOfDay();
+        $employee = $this->eligibleEmployee((int) $data['karyawan_id'], $startsOn);
         $workingDates = $this->workingDates(
-            CarbonImmutable::parse($data['starts_on'])->startOfDay(),
+            $startsOn,
             CarbonImmutable::parse($data['ends_on'])->startOfDay(),
         );
         $plan = $this->annualLeave->prepareUsage(
@@ -228,7 +230,7 @@ class LeaveRequestService
         ];
     }
 
-    private function eligibleEmployee(int $employeeId): Karyawan
+    private function eligibleEmployee(int $employeeId, CarbonImmutable $startsOn): Karyawan
     {
         $employee = Karyawan::query()->find($employeeId);
 
@@ -241,6 +243,8 @@ class LeaveRequestService
                 'karyawan_id' => 'Form hanya berlaku untuk karyawan aktif dengan penggajian bulanan.',
             ]);
         }
+
+        $this->leaveEligibility->assertRequestEligible($employee, $startsOn);
 
         return $employee;
     }

@@ -96,6 +96,62 @@ test('leave request rejects hourly employees', function () {
     expect(LeaveRequest::query()->count())->toBe(0);
 });
 
+test('leave request rejects every type at the exact one year anniversary', function (string $type) {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = monthlyLeaveEmployee([
+        'tanggal_bergabung' => '2025-11-02',
+    ]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.leave-requests.store'), leaveRequestPayload($employee, [
+            'type' => $type,
+            'starts_on' => '2026-11-02',
+            'ends_on' => '2026-11-04',
+        ]))
+        ->assertSessionHasErrors([
+            'starts_on' => 'Cuti, Izin, dan Sakit baru dapat diajukan setelah masa kerja lebih dari 1 tahun. Tanggal paling awal: 03/11/2026.',
+        ]);
+
+    expect(LeaveRequest::query()->count())->toBe(0)
+        ->and(AttendanceRecord::query()->count())->toBe(0);
+})->with([
+    'cuti' => ['leave'],
+    'sakit' => ['sick'],
+    'izin' => ['permission'],
+]);
+
+test('leave request is allowed one day after the one year anniversary', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = monthlyLeaveEmployee([
+        'tanggal_bergabung' => '2025-11-02',
+    ]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.leave-requests.store'), leaveRequestPayload($employee, [
+            'starts_on' => '2026-11-03',
+            'ends_on' => '2026-11-04',
+        ]))
+        ->assertRedirect(route('admin.leave-requests.index'))
+        ->assertSessionHasNoErrors();
+
+    expect(LeaveRequest::query()->value('total_days'))->toBe(2);
+});
+
+test('leave request rejects employees without a joining date', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = monthlyLeaveEmployee([
+        'tanggal_bergabung' => null,
+    ]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.leave-requests.store'), leaveRequestPayload($employee))
+        ->assertSessionHasErrors([
+            'karyawan_id' => 'Tanggal bergabung karyawan belum diisi. Lengkapi data karyawan terlebih dahulu.',
+        ]);
+
+    expect(LeaveRequest::query()->count())->toBe(0);
+});
+
 test('leave form employee options only contain monthly employees', function () {
     $admin = User::factory()->create(['role' => 5]);
     $monthly = monthlyLeaveEmployee([
@@ -114,6 +170,107 @@ test('leave form employee options only contain monthly employees', function () {
         ->assertJsonCount(1)
         ->assertJsonPath('0.value', $monthly->id)
         ->assertJsonPath('0.nama', 'Monthly Leave Employee');
+});
+
+test('leave form employee options exclude employees with one year or less of service', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $eligible = monthlyLeaveEmployee([
+        'nip' => 910003,
+        'nama' => 'Eligible Leave Employee',
+        'tanggal_bergabung' => '2025-11-01',
+    ]);
+    monthlyLeaveEmployee([
+        'nip' => 910004,
+        'nama' => 'Exact Anniversary Employee',
+        'tanggal_bergabung' => '2025-11-02',
+    ]);
+    monthlyLeaveEmployee([
+        'nip' => 910005,
+        'nama' => 'New Leave Employee',
+        'tanggal_bergabung' => '2026-01-01',
+    ]);
+
+    $this->actingAs($admin)
+        ->getJson(route('admin.employees.options', [
+            'payroll_method' => 'monthly',
+            'eligible_for_leave_on' => '2026-11-02',
+        ]))
+        ->assertOk()
+        ->assertJsonCount(1)
+        ->assertJsonPath('0.value', $eligible->id)
+        ->assertJsonPath('0.leave_eligible_from', '2026-11-02');
+});
+
+test('attendance rejects leave statuses before more than one year of service', function (string $status) {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = monthlyLeaveEmployee([
+        'tanggal_bergabung' => '2026-01-01',
+    ]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.attendance.store'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-02',
+            'status' => $status,
+            'first_in' => '08:00',
+            'first_out' => '17:00',
+            'overtime_hours' => 0,
+            'notes' => null,
+        ])
+        ->assertSessionHasErrors([
+            'status' => 'Status Cuti, Sakit, atau Izin baru dapat digunakan setelah masa kerja lebih dari 1 tahun. Tanggal paling awal: 02/01/2027.',
+        ]);
+
+    expect(AttendanceRecord::query()->count())->toBe(0);
+})->with([
+    'cuti' => ['leave'],
+    'sakit' => ['sick'],
+    'izin' => ['permission'],
+]);
+
+test('inline attendance rejects a leave status before more than one year of service', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = monthlyLeaveEmployee([
+        'tanggal_bergabung' => '2026-01-01',
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.attendance.update-inline'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-02',
+            'status' => 'permission',
+            'first_in' => null,
+            'first_out' => null,
+            'second_in' => null,
+            'second_out' => null,
+            'overtime_in' => null,
+            'overtime_out' => null,
+        ])
+        ->assertSessionHasErrors('status');
+
+    expect(AttendanceRecord::query()->count())->toBe(0);
+});
+
+test('attendance accepts a leave status one day after one year of service', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = monthlyLeaveEmployee([
+        'tanggal_bergabung' => '2025-11-01',
+    ]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.attendance.store'), [
+            'karyawan_id' => $employee->id,
+            'attendance_date' => '2026-11-02',
+            'status' => 'leave',
+            'first_in' => null,
+            'first_out' => null,
+            'overtime_hours' => 0,
+            'notes' => null,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect(AttendanceRecord::query()->value('status'))->toBe('leave');
 });
 
 test('leave request rejects conflicting attendance', function () {
@@ -305,7 +462,7 @@ function monthlyLeaveEmployee(array $overrides = []): Karyawan
     return Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
         'metode_penggajian' => PayrollMethod::Monthly->value,
-        'tanggal_bergabung' => '2026-01-01',
+        'tanggal_bergabung' => '2025-01-01',
         ...$overrides,
     ]);
 }

@@ -31,6 +31,18 @@ test('developer settings explain when the source database is not configured', fu
             ->where('preview.error', 'DB_SOURCE_DATABASE belum diisi di file .env.'));
 });
 
+test('legacy salary history preview requires a configured source database', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    config()->set('database.source_database', null);
+
+    $this->actingAs($developer)
+        ->post(route('admin.developer-settings.legacy-salary-history.preview'))
+        ->assertRedirect()
+        ->assertSessionHasErrors([
+            'legacy_salary_history' => 'DB_SOURCE_DATABASE belum diisi.',
+        ]);
+});
+
 test('developer settings render the selected master data resource', function () {
     $developer = User::factory()->create(['role' => 8]);
     Company::factory()->create(['name' => 'Company Alpha']);

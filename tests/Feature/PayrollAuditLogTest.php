@@ -121,18 +121,19 @@ test('payroll period and payroll setting changes are audited', function () {
 });
 
 test('attendance payroll changes are logged with employee identity', function () {
-    $developer = User::factory()->create(['role' => 8]);
+    $seniorAdmin = User::factory()->create(['role' => 6]);
     $employee = Karyawan::factory()->create([
         'nip' => 4001,
         'nama' => 'Attendance Audit Employee',
     ]);
     $record = AttendanceRecord::factory()->for($employee)->create([
         'attendance_date' => '2026-11-19',
+        'status' => 'absent',
         'overtime_hours' => 0,
         'night_shift_allowance' => 0,
     ]);
 
-    $this->actingAs($developer);
+    $this->actingAs($seniorAdmin);
     $record->update([
         'shift' => 'night',
         'overtime_hours' => 1.5,
@@ -147,6 +148,63 @@ test('attendance payroll changes are logged with employee identity', function ()
         ->employee_name->toBe('Attendance Audit Employee');
     expect(collect($auditLog->changes)->pluck('field')->all())
         ->toContain('shift', 'overtime_hours', 'night_shift_allowance');
+});
+
+test('developer changes do not create payroll audit logs', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    $employee = Karyawan::factory()->create([
+        'gaji_pokok' => 3_000_000,
+    ]);
+
+    $this->actingAs($developer);
+    $employee->update(['gaji_pokok' => 3_500_000]);
+
+    expect(PayrollAuditLog::query()->count())->toBe(0);
+});
+
+test('present employee work time changes do not create payroll audit logs', function () {
+    $superAdmin = User::factory()->create(['role' => 7]);
+    $employee = Karyawan::factory()->create(['nip' => 4003]);
+    $record = AttendanceRecord::factory()->for($employee)->create([
+        'attendance_date' => '2026-11-20',
+        'status' => 'present',
+        'worked_hours' => 8,
+    ]);
+
+    $this->actingAs($superAdmin);
+    $record->update([
+        'first_in' => '08:15:00',
+        'worked_hours' => 7.5,
+    ]);
+
+    expect(PayrollAuditLog::query()->count())->toBe(0);
+});
+
+test('non present employee work time changes are recorded as payroll anomalies', function () {
+    $superAdmin = User::factory()->create(['role' => 7]);
+    $employee = Karyawan::factory()->create([
+        'nip' => 4004,
+        'nama' => 'Absent Work Anomaly',
+    ]);
+    $record = AttendanceRecord::factory()->for($employee)->create([
+        'attendance_date' => '2026-11-21',
+        'status' => 'absent',
+        'worked_hours' => 0,
+        'overtime_hours' => 0,
+    ]);
+
+    $this->actingAs($superAdmin);
+    $record->update([
+        'worked_hours' => 4,
+        'overtime_hours' => 1,
+    ]);
+
+    $auditLog = PayrollAuditLog::query()->firstOrFail();
+
+    expect($auditLog->event_type)->toBe('attendance_updated')
+        ->and($auditLog->employee_nip)->toBe('4004')
+        ->and(collect($auditLog->changes)->pluck('field')->all())
+        ->toContain('worked_hours', 'overtime_hours');
 });
 
 test('super admin dashboard renders payroll audit logs', function () {
@@ -186,6 +244,7 @@ test('super admin dashboard shows attendance changes in the default audit catego
     ]);
     $record = AttendanceRecord::factory()->for($employee)->create([
         'attendance_date' => '2026-11-20',
+        'status' => 'absent',
         'worked_hours' => 8,
     ]);
 
@@ -200,6 +259,44 @@ test('super admin dashboard shows attendance changes in the default audit catego
             ->where('auditLogs.data.0.subject_type', 'attendance_record')
             ->where('auditLogs.data.0.employee_nip', '4002')
             ->where('auditLogs.data.0.changes.0.field', 'worked_hours'));
+});
+
+test('audit center hides developer changes and attendance import logs', function () {
+    $superAdmin = User::factory()->create(['role' => 7]);
+    $base = [
+        'subject_type' => 'setting',
+        'subject_id' => 1,
+        'subject_label' => 'Audit filter',
+        'changes' => [],
+        'metadata' => [],
+        'occurred_at' => now(),
+    ];
+    PayrollAuditLog::query()->create([
+        ...$base,
+        'actor_name' => 'Developer',
+        'actor_role' => 8,
+        'event_type' => 'payroll_setting_updated',
+    ]);
+    PayrollAuditLog::query()->create([
+        ...$base,
+        'actor_name' => 'Admin',
+        'actor_role' => 5,
+        'event_type' => 'attendance_imported',
+    ]);
+    PayrollAuditLog::query()->create([
+        ...$base,
+        'actor_name' => 'Senior Admin',
+        'actor_role' => 6,
+        'event_type' => 'payroll_setting_updated',
+    ]);
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.super-admin-dashboard.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('auditLogs.data', 1)
+            ->where('auditLogs.data.0.actor_role', 6)
+            ->where('auditLogs.data.0.event_type', 'payroll_setting_updated'));
 });
 
 test('administrators cannot access payroll audit logs on the super admin page', function () {

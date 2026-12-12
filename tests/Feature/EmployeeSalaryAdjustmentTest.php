@@ -136,6 +136,8 @@ test('salary adjustment upload updates salary and overtime independently', funct
         ->old_overtime_salary->toBe(500_000)
         ->new_overtime_salary->toBe(650_000)
         ->overtime_salary_delta->toBe(150_000)
+        ->payroll_method->toBe('monthly')
+        ->effective_on->toDateString()->toBe('2026-12-01')
         ->bonus_amount->toBeNull()
         ->and(PayrollAdjustment::query()->count())->toBe(0);
 });
@@ -177,9 +179,16 @@ test('salary adjustment upload rejects zip archives for authorized users', funct
 
 test('salary adjustment page and upload are forbidden for admin', function () {
     $admin = User::factory()->create(['role' => 5]);
+    $employee = salaryAdjustmentEmployee();
 
     $this->actingAs($admin)
         ->get(route('admin.employees.salary-adjustments.index'))
+        ->assertForbidden();
+    $this->actingAs($admin)
+        ->getJson(route('admin.employees.salary-adjustments.history', $employee))
+        ->assertForbidden();
+    $this->actingAs($admin)
+        ->get(route('admin.employees.salary-adjustments.history.export'))
         ->assertForbidden();
 
     $this->actingAs($admin)

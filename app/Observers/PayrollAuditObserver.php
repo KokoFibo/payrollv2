@@ -15,6 +15,32 @@ use Illuminate\Database\Eloquent\Model;
 
 class PayrollAuditObserver
 {
+    private const PRESENT_ATTENDANCE_STATUSES = ['present', 'late', 'remote'];
+
+    private const NON_PRESENT_ATTENDANCE_STATUSES = ['absent', 'leave', 'sick', 'permission'];
+
+    private const ATTENDANCE_WORK_FIELDS = [
+        'first_in',
+        'first_out',
+        'second_in',
+        'second_out',
+        'overtime_in',
+        'overtime_out',
+        'first_out_day_offset',
+        'second_in_day_offset',
+        'second_out_day_offset',
+        'overtime_in_day_offset',
+        'overtime_out_day_offset',
+        'worked_hours',
+        'overtime_hours',
+        'holiday_worked_hours',
+        'holiday_overtime_hours',
+        'night_shift_allowance',
+        'late_minutes',
+        'late_penalty_hours',
+        'early_leave_minutes',
+    ];
+
     public function __construct(
         private PayrollAuditService $auditService,
     ) {}
@@ -68,6 +94,7 @@ class PayrollAuditObserver
                 PayrollAuditService::ATTENDANCE_FIELDS,
                 $mode,
             );
+            $changes = $this->attendanceChanges($model, $changes, $mode);
 
             if ($changes === []) {
                 return;
@@ -232,5 +259,39 @@ class PayrollAuditObserver
                 changes: $changes,
             );
         }
+    }
+
+    /**
+     * @param  list<array{field: string, label: string, old: mixed, new: mixed}>  $changes
+     * @return list<array{field: string, label: string, old: mixed, new: mixed}>
+     */
+    private function attendanceChanges(AttendanceRecord $record, array $changes, string $mode): array
+    {
+        if ($mode === 'deleted' || $changes === []) {
+            return $changes;
+        }
+
+        $status = (string) $record->status;
+        $originalStatus = (string) $record->getOriginal('status');
+        $changedFields = collect($changes)->pluck('field');
+        $hasWorkChange = $changedFields->intersect(self::ATTENDANCE_WORK_FIELDS)->isNotEmpty();
+        $statusChanged = $changedFields->contains('status');
+        $wasPresent = in_array($originalStatus, self::PRESENT_ATTENDANCE_STATUSES, true);
+        $isPresent = in_array($status, self::PRESENT_ATTENDANCE_STATUSES, true);
+        $isNonPresent = in_array($status, self::NON_PRESENT_ATTENDANCE_STATUSES, true);
+
+        if ($wasPresent && $isPresent) {
+            return [];
+        }
+
+        if ($mode === 'created' && $isPresent) {
+            return [];
+        }
+
+        if ($isNonPresent) {
+            return $statusChanged || $hasWorkChange ? $changes : [];
+        }
+
+        return $changes;
     }
 }

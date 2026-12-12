@@ -19,6 +19,7 @@ use App\Support\Attendance\AttendanceMonthlySummaryService;
 use App\Support\Attendance\AttendancePolicySettings;
 use App\Support\Attendance\AttendanceRecordEditor;
 use App\Support\Attendance\AttendanceScheduleGuideData;
+use App\Support\Attendance\LeaveEligibilityService;
 use App\Support\Attendance\NationalHolidayResolver;
 use App\Support\FrontendTableColumnSettings;
 use Carbon\CarbonImmutable;
@@ -42,6 +43,7 @@ class AttendanceController extends Controller
     public function __construct(
         private AttendancePolicySettings $attendancePolicySettings,
         private readonly FrontendTableColumnSettings $tableColumns,
+        private readonly LeaveEligibilityService $leaveEligibility,
     ) {}
 
     private const SORT_COLUMNS = [
@@ -525,6 +527,12 @@ class AttendanceController extends Controller
                 'jabatan:id,name',
             ])
             ->findOrFail($validated['karyawan_id']);
+        $attendanceDate = CarbonImmutable::parse($validated['attendance_date'])->startOfDay();
+        $this->leaveEligibility->assertAttendanceStatusEligible(
+            $employee,
+            $validated['status'],
+            $attendanceDate,
+        );
         $existingRecord = AttendanceRecord::query()
             ->where('karyawan_id', $employee->id)
             ->whereDate('attendance_date', $validated['attendance_date'])
@@ -538,7 +546,7 @@ class AttendanceController extends Controller
 
         $recordEditor->save(
             $employee,
-            CarbonImmutable::parse($validated['attendance_date']),
+            $attendanceDate,
             $validated['status'],
             $validated,
             $request->user()->id,
@@ -1062,7 +1070,7 @@ class AttendanceController extends Controller
      */
     private function validateRecord(Request $request, ?AttendanceRecord $attendance = null): array
     {
-        return $request->validate([
+        $validated = $request->validate([
             'karyawan_id' => [
                 'required',
                 'integer',
@@ -1078,6 +1086,15 @@ class AttendanceController extends Controller
             'overtime_hours' => ['required', 'numeric', 'min:0', 'max:24'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
+
+        $employee = Karyawan::query()->findOrFail($validated['karyawan_id']);
+        $this->leaveEligibility->assertAttendanceStatusEligible(
+            $employee,
+            $validated['status'],
+            CarbonImmutable::parse($validated['attendance_date'])->startOfDay(),
+        );
+
+        return $validated;
     }
 
     private function shortTime(?string $time): ?string

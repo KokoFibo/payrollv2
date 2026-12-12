@@ -8,6 +8,40 @@ use App\Models\User;
 
 class SalaryAdjustmentHistoryService
 {
+    public function recordInitialSalary(Karyawan $employee, User $actor): ?SalaryAdjustmentHistory
+    {
+        $salary = (int) ($employee->gaji_pokok ?? 0);
+
+        if ($salary <= 0) {
+            return null;
+        }
+
+        $existing = SalaryAdjustmentHistory::query()
+            ->where('karyawan_id', $employee->id)
+            ->where('source', 'employee_created')
+            ->exists();
+
+        if ($existing) {
+            return null;
+        }
+
+        $effectiveOn = $employee->tanggal_bergabung?->toImmutable() ?? now()->toImmutable();
+
+        return SalaryAdjustmentHistory::query()->create([
+            'karyawan_id' => $employee->id,
+            'source' => 'employee_created',
+            'period_month' => $effectiveOn->format('Y-m'),
+            'payroll_method' => $employee->metode_penggajian?->value,
+            'effective_on' => $effectiveOn->toDateString(),
+            'new_base_salary' => $salary,
+            'new_overtime_salary' => $employee->gaji_overtime,
+            'new_thr_amount' => $employee->thr_amount,
+            'new_thr_period' => $employee->thr_period,
+            'reason' => 'Gaji awal saat karyawan dibuat',
+            'created_by' => $actor->id,
+        ]);
+    }
+
     /**
      * @param  array{gaji_pokok?: int|null, gaji_overtime?: int|null, thr_amount?: int|null, thr_period?: string|null}  $before
      */
@@ -25,7 +59,9 @@ class SalaryAdjustmentHistoryService
         return SalaryAdjustmentHistory::query()->create([
             'karyawan_id' => $employee->id,
             'source' => 'employee_edit',
-            'period_month' => $employee->thr_period ?: now()->format('Y-m'),
+            'period_month' => now()->format('Y-m'),
+            'payroll_method' => $employee->metode_penggajian?->value,
+            'effective_on' => now()->toDateString(),
             'old_base_salary' => $before['gaji_pokok'] ?? null,
             'new_base_salary' => $employee->gaji_pokok,
             'base_salary_delta' => (int) ($employee->gaji_pokok ?? 0) - (int) ($before['gaji_pokok'] ?? 0),
@@ -62,6 +98,8 @@ class SalaryAdjustmentHistoryService
             'karyawan_id' => $employee->id,
             'source' => $source,
             'period_month' => now()->format('Y-m'),
+            'payroll_method' => $employee->metode_penggajian?->value,
+            'effective_on' => now()->toDateString(),
             'old_base_salary' => $oldSalary,
             'new_base_salary' => $newSalary,
             'base_salary_delta' => $newSalary - $oldSalary,

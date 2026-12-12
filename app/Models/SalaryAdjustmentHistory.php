@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'payroll_adjustment_id',
     'source',
     'period_month',
+    'payroll_method',
+    'effective_on',
     'old_base_salary',
     'new_base_salary',
     'base_salary_delta',
@@ -27,13 +29,17 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'reason',
     'notes',
     'raw_data',
+    'legacy_source_table',
+    'legacy_payroll_id',
     'created_by',
 ])]
 class SalaryAdjustmentHistory extends Model
 {
     public const SOURCES = [
         'bulk_import' => 'Penyesuaian Gaji',
+        'employee_created' => 'Gaji Awal',
         'employee_edit' => 'Edit Employee',
+        'legacy_payroll' => 'Payroll Lama',
         'periodic_adjustment' => 'Rekomendasi Gaji',
         'periodic_undo' => 'Undo Rekomendasi Gaji',
     ];
@@ -51,6 +57,8 @@ class SalaryAdjustmentHistory extends Model
             'new_thr_amount' => 'integer',
             'bonus_amount' => 'integer',
             'raw_data' => 'array',
+            'effective_on' => 'date',
+            'legacy_payroll_id' => 'integer',
         ];
     }
 
