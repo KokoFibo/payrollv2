@@ -23,6 +23,7 @@ use App\Support\Attendance\AttendanceCleanupService;
 use App\Support\Attendance\AttendancePolicySettings;
 use App\Support\MasterDataResources;
 use App\Support\Payroll\KaryawanMigrationService;
+use App\Support\Payroll\LegacySalaryHistoryImportService;
 use App\Support\PayrollAuditService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -59,6 +60,7 @@ class DeveloperSettingsController extends Controller
             'attendance-bulk',
             'attendance-exemptions',
             'annual-leave-policies',
+            'legacy-salary-history',
             'payroll-adjustment-import',
         ], true)) {
             $initialSection = 'master';
@@ -375,6 +377,7 @@ class DeveloperSettingsController extends Controller
             'attendanceCleanupMonths' => $attendanceCleanupService->monthOptions(),
             'attendanceCleanupResult' => session('attendance_cleanup_result'),
             'payrollAdjustmentImportResult' => session('payroll_adjustment_import_result'),
+            'legacySalaryHistoryResult' => session('legacy_salary_history_result'),
             'calendarOverrides' => $calendarOverrides,
             'attendanceExemptions' => $attendanceExemptions,
             'applicationSettings' => $applicationSettings,
@@ -597,6 +600,55 @@ class DeveloperSettingsController extends Controller
                 'message' => trim((string) config('database.source_database', '')) === ''
                     ? 'DB_SOURCE_DATABASE belum diisi di file .env.'
                     : 'Transaksi dibatalkan. Periksa nama database dan akses koneksi database.',
+            ]);
+        }
+    }
+
+    public function previewLegacySalaryHistory(
+        LegacySalaryHistoryImportService $importService,
+    ): RedirectResponse {
+        Gate::authorize('access-developer-settings');
+
+        try {
+            return back()->with('legacy_salary_history_result', [
+                'mode' => 'preview',
+                ...$importService->preview(),
+            ]);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return back()->withErrors([
+                'legacy_salary_history' => trim((string) config('database.source_database', '')) === ''
+                    ? 'DB_SOURCE_DATABASE belum diisi.'
+                    : 'Preview riwayat gaji lama gagal dibaca. Periksa database source dan tabel payrolls.',
+            ]);
+        }
+    }
+
+    public function importLegacySalaryHistory(
+        Request $request,
+        LegacySalaryHistoryImportService $importService,
+    ): RedirectResponse {
+        Gate::authorize('access-developer-settings');
+
+        try {
+            $result = $importService->import($request->user());
+
+            return back()->with('legacy_salary_history_result', [
+                'mode' => 'import',
+                ...$result,
+            ])->with('toast', [
+                'type' => 'success',
+                'title' => 'Riwayat gaji lama diimport',
+                'message' => $result['created'].' riwayat dibuat, '
+                    .$result['updated'].' diperbarui, dan '
+                    .$result['unchanged'].' tidak berubah.',
+            ]);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return back()->withErrors([
+                'legacy_salary_history' => 'Import riwayat gaji gagal. Periksa database source, tabel payrolls, dan data NIP.',
             ]);
         }
     }

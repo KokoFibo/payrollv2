@@ -65,6 +65,11 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
         ->name('employees.salary-adjustments.index');
     Route::post('/employees/salary-adjustments', [SalaryAdjustmentController::class, 'store'])
         ->name('employees.salary-adjustments.store');
+    Route::get('/employees/salary-adjustments/history/export', [SalaryAdjustmentController::class, 'exportEmployeeHistorySummary'])
+        ->name('employees.salary-adjustments.history.export');
+    Route::get('/employees/salary-adjustments/{karyawan}/history', [SalaryAdjustmentController::class, 'employeeHistory'])
+        ->whereUuid('karyawan')
+        ->name('employees.salary-adjustments.history');
     Route::prefix('employees/salary-adjustments/periodic')
         ->name('employees.salary-adjustments.periodic.')
         ->group(function (): void {
@@ -225,6 +230,10 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
             ->name('developer-settings.payroll-adjustments.preview');
         Route::post('/developer-settings/payroll-adjustments/import', [PayrollAdjustmentImportController::class, 'store'])
             ->name('developer-settings.payroll-adjustments.import');
+        Route::post('/developer-settings/legacy-salary-history/preview', [DeveloperSettingsController::class, 'previewLegacySalaryHistory'])
+            ->name('developer-settings.legacy-salary-history.preview');
+        Route::post('/developer-settings/legacy-salary-history/import', [DeveloperSettingsController::class, 'importLegacySalaryHistory'])
+            ->name('developer-settings.legacy-salary-history.import');
         Route::delete('/developer-settings/attendance-cleanup', [AttendanceCleanupController::class, 'destroy'])
             ->name('developer-settings.attendance-cleanup.destroy');
         Route::get('/developer-settings/attendance-bulk', [AttendanceBulkCorrectionController::class, 'preview'])

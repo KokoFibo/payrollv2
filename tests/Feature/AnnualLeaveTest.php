@@ -222,7 +222,7 @@ test('unused leave is carried over according to next year policy limit', functio
     annualPolicy(2025, 10, 3);
     annualPolicy(2026, 12, 3);
     $admin = User::factory()->create(['role' => 5]);
-    $employee = annualLeaveEmployee(['tanggal_bergabung' => '2025-01-01']);
+    $employee = annualLeaveEmployee(['tanggal_bergabung' => '2024-01-01']);
     $this->actingAs($admin)
         ->post(route('admin.leave-requests.store'), annualLeavePayload($employee, [
             'starts_on' => '2025-11-03',

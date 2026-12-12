@@ -17,6 +17,7 @@ use App\Models\JobGrade;
 use App\Models\Karyawan;
 use App\Models\KaryawanEmploymentEvent;
 use App\Support\AdminSalaryVisibility;
+use App\Support\Attendance\LeaveEligibilityService;
 use App\Support\DashboardMetricsService;
 use App\Support\FrontendTableColumnSettings;
 use App\Support\KaryawanOptions;
@@ -28,6 +29,7 @@ use App\Support\Payroll\PayrollService;
 use App\Support\Payroll\SalaryAdjustmentHistoryService;
 use App\Support\PayrollCompanyContext;
 use Carbon\Carbon;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -189,19 +191,46 @@ class EmployeeController extends Controller
         ]);
     }
 
-    public function searchOptions(Request $request): JsonResponse
-    {
+    public function searchOptions(
+        Request $request,
+        LeaveEligibilityService $leaveEligibility,
+    ): JsonResponse {
         Gate::authorize('viewAny', Karyawan::class);
 
         $search = trim((string) $request->query('search', ''));
         $payrollMethod = trim((string) $request->query('payroll_method', ''));
+        $includeInactive = $request->boolean('include_inactive');
+        $eligibleForLeaveOn = trim((string) $request->query('eligible_for_leave_on', ''));
+        $eligibleDate = null;
+
+        if ($eligibleForLeaveOn !== '') {
+            try {
+                $eligibleDate = CarbonImmutable::parse($eligibleForLeaveOn)->startOfDay();
+            } catch (Throwable) {
+                $eligibleDate = null;
+            }
+        }
 
         $employees = Karyawan::query()
-            ->select(['id', 'nip', 'nama'])
-            ->whereIn('status_karyawan', KaryawanStatus::valuesForFilter('active'))
+            ->select(['id', 'nip', 'nama', 'tanggal_bergabung'])
+            ->when(
+                ! $includeInactive,
+                fn (Builder $query) => $query->whereIn(
+                    'status_karyawan',
+                    KaryawanStatus::valuesForFilter('active'),
+                ),
+            )
             ->when(
                 $payrollMethod === PayrollMethod::Monthly->value,
                 fn (Builder $query) => $query->where('metode_penggajian', PayrollMethod::Monthly->value),
+            )
+            ->when(
+                $eligibleDate !== null,
+                fn (Builder $query) => $query->whereDate(
+                    'tanggal_bergabung',
+                    '<',
+                    $leaveEligibility->latestJoiningDate($eligibleDate)->toDateString(),
+                ),
             )
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $query) use ($search): void {
@@ -217,6 +246,7 @@ class EmployeeController extends Controller
                 'label' => "{$employee->nip} - {$employee->nama}",
                 'nama' => $employee->nama,
                 'nip' => $employee->nip,
+                'leave_eligible_from' => $leaveEligibility->eligibleFrom($employee)?->toDateString(),
             ]);
 
         return response()->json($employees);
@@ -238,13 +268,18 @@ class EmployeeController extends Controller
     public function store(SaveKaryawanRequest $request): RedirectResponse
     {
         $validated = $this->normalizedAttributes($request->validated());
-        $karyawan = Karyawan::query()->create([
-            ...$validated,
-            'company_id' => $this->companies->company()?->id ?? (int) $validated['company_id'],
-            'nip' => karyawan_next_nip(),
-            'outsource' => karyawan_outsource(),
-            'tanggal_update' => now()->toDateString(),
-        ]);
+        $karyawan = DB::transaction(function () use ($validated, $request): Karyawan {
+            $karyawan = Karyawan::query()->create([
+                ...$validated,
+                'company_id' => $this->companies->company()?->id ?? (int) $validated['company_id'],
+                'nip' => karyawan_next_nip(),
+                'outsource' => karyawan_outsource(),
+                'tanggal_update' => now()->toDateString(),
+            ]);
+            $this->salaryHistory->recordInitialSalary($karyawan, $request->user());
+
+            return $karyawan;
+        });
 
         return redirect()
             ->route('admin.employees.index')

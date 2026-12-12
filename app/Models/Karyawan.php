@@ -212,6 +212,13 @@ class Karyawan extends Model
         return $this->hasMany(PayrollAdjustment::class);
     }
 
+    public function salaryAdjustmentHistories(): HasMany
+    {
+        return $this->hasMany(SalaryAdjustmentHistory::class)
+            ->orderBy('effective_on')
+            ->orderBy('id');
+    }
+
     public function employmentEvents(): HasMany
     {
         return $this->hasMany(KaryawanEmploymentEvent::class);

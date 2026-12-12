@@ -148,11 +148,11 @@ test('database attendance import updates and creates records with audit history'
     expect(PayrollAuditLog::query()
         ->where('event_type', 'attendance_imported')
         ->where('employee_nip', 5101)
-        ->exists())->toBeTrue();
+        ->exists())->toBeFalse();
     expect(PayrollAuditLog::query()
         ->where('event_type', 'attendance_imported')
         ->where('employee_nip', 5102)
-        ->exists())->toBeTrue();
+        ->exists())->toBeFalse();
 });
 
 test('database attendance import processes a full month and calculates review status', function () {

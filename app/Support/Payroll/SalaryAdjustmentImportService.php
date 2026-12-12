@@ -138,6 +138,8 @@ class SalaryAdjustmentImportService
                     'payroll_adjustment_id' => $payrollAdjustment?->id,
                     'source' => 'bulk_import',
                     'period_month' => $periodMonth,
+                    'payroll_method' => $employee->metode_penggajian?->value,
+                    'effective_on' => $periodStart->toDateString(),
                     'old_base_salary' => $row['new_base_salary'] === null ? null : $before['gaji_pokok'],
                     'new_base_salary' => $row['new_base_salary'],
                     'base_salary_delta' => $row['new_base_salary'] === null

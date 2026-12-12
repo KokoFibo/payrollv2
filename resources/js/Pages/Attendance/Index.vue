@@ -2319,7 +2319,12 @@ function extraColumnLabel(data, column) {
                     <FormField label="Tanggal" :error="form.errors.attendance_date" required>
                         <InputText v-model="form.attendance_date" type="date" class="w-full" />
                     </FormField>
-                    <FormField label="Status" :error="form.errors.status" required>
+                    <FormField
+                        label="Status"
+                        :error="form.errors.status"
+                        hint="Cuti, Sakit, dan Izin hanya untuk karyawan dengan masa kerja lebih dari 1 tahun."
+                        required
+                    >
                         <Select v-model="form.status" :options="options.statuses" option-label="label" option-value="value" class="w-full" />
                     </FormField>
                     <FormField label="Jam Masuk" :error="form.errors.first_in">

@@ -3,6 +3,7 @@
 namespace App\Support\Payroll;
 
 use App\Models\PayrollAuditLog;
+use App\Models\User;
 use App\Support\PayrollAuditService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -38,6 +39,8 @@ class AuditLogCenter
         }
 
         $logs = PayrollAuditLog::query()
+            ->where('actor_role', '!=', User::ROLE_DEVELOPER)
+            ->where('event_type', '!=', 'attendance_imported')
             ->when($filters['search'] !== '', function (Builder $query) use ($filters): void {
                 $query->where(function (Builder $query) use ($filters): void {
                     $query->where('actor_name', 'like', "%{$filters['search']}%")

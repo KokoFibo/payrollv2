@@ -227,7 +227,11 @@ class PayrollAuditService
     ): ?PayrollAuditLog {
         $actor ??= Auth::user();
 
-        if (! $actor instanceof User) {
+        if (! $actor instanceof User || (int) $actor->role === User::ROLE_DEVELOPER) {
+            return null;
+        }
+
+        if ($eventType === 'attendance_imported') {
             return null;
         }
 
@@ -268,9 +272,18 @@ class PayrollAuditService
     {
         $actor ??= Auth::user();
 
-        if (! $actor instanceof User || $events === []) {
+        if (
+            ! $actor instanceof User
+            || (int) $actor->role === User::ROLE_DEVELOPER
+            || $events === []
+        ) {
             return 0;
         }
+
+        $events = array_values(array_filter(
+            $events,
+            fn (array $event): bool => $event['event_type'] !== 'attendance_imported',
+        ));
 
         $occurredAt = now();
         $route = request()->route()?->getName();

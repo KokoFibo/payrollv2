@@ -340,9 +340,13 @@ async function loadBalancePreview() {
                     <EmployeeAutocomplete
                         :model-value="selectedEmployee"
                         payroll-method="monthly"
+                        :eligible-for-leave-on="form.starts_on"
                         placeholder="Cari karyawan aktif bulanan"
                         @update:model-value="updateEmployee"
                     />
+                    <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                        Hanya karyawan dengan masa kerja lebih dari 1 tahun pada tanggal mulai yang dapat dipilih.
+                    </p>
                 </FormField>
                 <div class="grid gap-4 sm:grid-cols-3">
                     <FormField label="Jenis" :error="form.errors.type" required>

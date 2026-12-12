@@ -11,6 +11,7 @@ import AttendanceBulkCorrectionPanel from "@/Components/Admin/DeveloperSettings/
 import AnnualLeavePolicyPanel from "@/Components/Admin/DeveloperSettings/AnnualLeavePolicyPanel.vue";
 import AttendanceCleanupPanel from "@/Components/Admin/DeveloperSettings/AttendanceCleanupPanel.vue";
 import CalendarOverridePanel from "@/Components/Admin/DeveloperSettings/CalendarOverridePanel.vue";
+import LegacySalaryHistoryPanel from "@/Components/Admin/DeveloperSettings/LegacySalaryHistoryPanel.vue";
 import PayrollAdjustmentImportPanel from "@/Components/Admin/DeveloperSettings/PayrollAdjustmentImportPanel.vue";
 import PayrollAttendanceExemptionPanel from "@/Components/Admin/DeveloperSettings/PayrollAttendanceExemptionPanel.vue";
 import RegularWorkSchedulePanel from "@/Components/Admin/DeveloperSettings/RegularWorkSchedulePanel.vue";
@@ -30,6 +31,7 @@ const props = defineProps({
     attendanceCleanupMonths: { type: Array, required: true },
     attendanceCleanupResult: { type: Object, default: null },
     payrollAdjustmentImportResult: { type: Object, default: null },
+    legacySalaryHistoryResult: { type: Object, default: null },
     attendanceExemptions: { type: Array, required: true },
     calendarOverrides: { type: Array, required: true },
     specialWorkSchedules: { type: Array, required: true },
@@ -80,6 +82,7 @@ const resourceVisuals = {
 const navigationItems = computed(() => [
     { value: "server-health", section: "server-health", label: "Server Health", caption: "SSE on-demand", icon: "pi pi-server" },
     { value: "payroll-adjustment-import", section: "payroll-adjustment-import", label: "Import Bonus & Potongan", caption: "bonuspotongans source", icon: "pi pi-database" },
+    { value: "legacy-salary-history", section: "legacy-salary-history", label: "Riwayat Gaji Lama", caption: "payrolls source", icon: "pi pi-history" },
     { value: "annual-leave-policies", section: "annual-leave-policies", label: "Kebijakan Cuti", caption: "Jatah & carry over tahunan", icon: "pi pi-calendar" },
     { value: "import", section: "import", label: "Copy Karyawan", caption: "Mapping & migrasi", icon: "pi pi-cloud-download" },
     { value: "calendar-overrides", section: "calendar-overrides", label: "Pengecualian Kalender", caption: "Libur per company", icon: "pi pi-calendar-clock" },
@@ -530,6 +533,14 @@ function copyMasterData() {
                     :active="section === 'payroll-adjustment-import'"
                     :source-database="sourceDatabase"
                     :result="payrollAdjustmentImportResult"
+                />
+            </section>
+
+            <section v-show="section === 'legacy-salary-history'" class="space-y-4">
+                <LegacySalaryHistoryPanel
+                    :active="section === 'legacy-salary-history'"
+                    :source-database="sourceDatabase"
+                    :result="legacySalaryHistoryResult"
                 />
             </section>
 
